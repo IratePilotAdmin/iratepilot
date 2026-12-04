@@ -12,6 +12,7 @@ import {
   buildRatehawkSandboxBookingFormRequest,
   buildRatehawkSandboxBookingStatusRequest,
   buildRatehawkSandboxHotelpageRequest,
+  buildRatehawkSandboxHotelContentRequest,
   buildRatehawkSandboxHotelPrebookRequest,
   type RatehawkSandboxGuest,
 } from "./inventory-sandbox-request.server";
@@ -601,6 +602,133 @@ export async function checkConradCertificationRate(
     namedRateCount,
     exactRateAvailable: rates.some(conradRateHash),
     juniorSuiteNames: [...juniorSuiteNames].slice(0, 20),
+  };
+}
+
+function supplierTextList(value: InventoryJsonValue | undefined) {
+  return arrayValue(value).filter((entry): entry is string => typeof entry === "string");
+}
+
+function supplierImages(value: Record<string, InventoryJsonValue> | null) {
+  const extended = arrayValue(value?.images_ext).map((entry) => objectValue(entry)?.url);
+  const raw = [...extended, ...supplierTextList(value?.images)];
+  return [...new Set(raw.flatMap((image) => {
+    if (typeof image !== "string") return [];
+    try {
+      const url = new URL(image.replace("{size}", "640x480"));
+      return url.origin === "https://cdn.ratehawk.net" && !url.username && !url.password
+        ? [url.href] : [];
+    } catch {
+      return [];
+    }
+  }))];
+}
+
+function roomGroupKey(value: InventoryJsonValue | undefined) {
+  const fields = objectValue(value);
+  if (!fields || Object.keys(fields).length === 0) return null;
+  return JSON.stringify(Object.entries(fields).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function mergeRoomAmenities(room: string[], rate: string[]) {
+  const amenities = new Set([...room, ...rate]);
+  for (const priority of [
+    ["no-window", "window"],
+    ["shared-bathroom", "external-private-bathroom", "private-bathroom"],
+    ["non-smoking", "smoking"],
+  ]) {
+    const first = priority.findIndex((value) => amenities.has(value));
+    if (first >= 0) priority.slice(first + 1).forEach((value) => amenities.delete(value));
+  }
+  return [...amenities];
+}
+
+export async function getRatehawkRecordingDetails(
+  scenarioId: "multiroom" | "price_change",
+  environment: Record<string, string | undefined>,
+  fetcher?: InventorySandboxFetch,
+  now = new Date(),
+) {
+  const scenario = scenarios[scenarioId];
+  const stay = scenarioId === "multiroom" ? conradCertificationStay : {
+    checkIn: dateOnly(addDays(now, 30)),
+    checkOut: dateOnly(addDays(now, 32)),
+  };
+  const keyId = environment.HOTEL_INVENTORY_RATEHAWK_KEY_ID?.trim();
+  const apiKey = environment.HOTEL_INVENTORY_RATEHAWK_API_KEY?.trim();
+  if (!keyId || !apiKey) throw new RatehawkCertificationRunnerError("credentials_not_ready");
+  const search = await searchScenarioRates(scenario, stay, environment, fetcher);
+  const hotel = arrayValue(objectValue(objectValue(search)?.data)?.hotels)
+    .map(objectValue).find((item) => item?.hid === scenario.hotelId);
+  if (!hotel) throw new RatehawkCertificationRunnerError("invalid_response");
+  const legacyId = boundedText(hotel.id, 150);
+  let content: Record<string, InventoryJsonValue> | null = null;
+  if (legacyId) {
+    try {
+      const response = await request(buildRatehawkSandboxHotelContentRequest({
+        keyId, apiKey, hotelId: legacyId,
+      }), { environment, fetcher });
+      const hotelContent = objectValue(objectValue(response)?.data);
+      if (hotelContent && (typeof hotelContent.hid === "number"
+        ? hotelContent.hid === scenario.hotelId
+        : hotelContent.id === legacyId)) content = hotelContent;
+    } catch {
+      // The rate results are still useful when the sandbox does not serve static content.
+    }
+  }
+  const groups = new Map(arrayValue(content?.room_groups).flatMap((item) => {
+    const room = objectValue(item);
+    const key = roomGroupKey(room?.rg_ext);
+    return key ? [[key, room] as const] : [];
+  }));
+  const rates = arrayValue(hotel.rates).flatMap((item) => {
+    const rate = objectValue(item);
+    if (!rate) return [];
+    const key = roomGroupKey(rate.rg_ext);
+    const group = key ? groups.get(key) ?? null : null;
+    const roomName = boundedText(rate.room_name);
+    const roomData = objectValue(rate.room_data_trans);
+    return [{
+      name: roomName ?? boundedText(roomData?.main_name),
+      requestedConradSuite: scenarioId === "multiroom" && Boolean(conradRateHash(rate)),
+      dailyPrices: arrayValue(rate.daily_prices).filter((value) => typeof value === "string" || typeof value === "number"),
+      meal: boundedText(objectValue(rate.meal_data)?.value) ?? boundedText(rate.meal),
+      hasChildMeal: objectValue(rate.meal_data)?.has_breakfast_for_children ?? null,
+      images: supplierImages(group),
+      amenities: mergeRoomAmenities(supplierTextList(group?.room_amenities), supplierTextList(rate.amenities_data)),
+      paymentOptions: arrayValue(objectValue(rate.payment_options)?.payment_types).flatMap((value) => {
+        const payment = objectValue(value);
+        return payment ? [{
+          type: boundedText(payment.type),
+          currency: boundedText(payment.currency_code),
+          amount: boundedText(payment.show_amount) ?? boundedText(payment.amount),
+          taxData: payment.tax_data ?? null,
+          cancellation: payment.cancellation_penalties ?? null,
+        }] : [];
+      }),
+    }];
+  });
+  return {
+    hotelId: scenario.hotelId,
+    name: boundedText(content?.name) ?? scenarioPropertyName(scenario),
+    stay,
+    residency: scenario.residency,
+    rooms: scenario.searchGuests,
+    priceIncreasePercent: scenario.priceIncreasePercent,
+    hotelContent: content ? {
+      address: boundedText(content.address),
+      description: arrayValue(content.description_struct).flatMap((value) => {
+        const item = objectValue(value);
+        return item ? [{ title: boundedText(item.title), paragraphs: supplierTextList(item.paragraphs) }] : [];
+      }),
+      stars: typeof content.star_rating === "number" ? content.star_rating : null,
+      checkIn: boundedText(content.check_in_time),
+      checkOut: boundedText(content.check_out_time),
+      images: supplierImages(content),
+      metapolicyExtra: typeof content.metapolicy_extra_info === "string" ? content.metapolicy_extra_info : null,
+      metapolicy: content.metapolicy_struct ?? null,
+    } : null,
+    rates,
   };
 }
 

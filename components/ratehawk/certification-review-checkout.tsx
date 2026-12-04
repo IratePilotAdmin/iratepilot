@@ -46,7 +46,7 @@ type CompletedResult = {
   } | null;
 };
 
-function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
+function CertificationPaymentForm({ checkout, initialScenario }: { checkout: Checkout; initialScenario: "multiroom" | "price_change" }) {
   const stripe = useStripe();
   const elements = useElements();
   const [paymentReady, setPaymentReady] = useState(false);
@@ -54,7 +54,7 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<CompletedResult | null>(null);
-  const [scenarioId, setScenarioId] = useState<"multiroom" | "price_change">("multiroom");
+  const [scenarioId, setScenarioId] = useState<"multiroom" | "price_change">(initialScenario);
 
   async function pay(event: FormEvent) {
     event.preventDefault();
@@ -177,7 +177,7 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
   </div>;
 }
 
-export function RatehawkCertificationReviewCheckout({ publishableKey }: { publishableKey: string }) {
+export function RatehawkCertificationReviewCheckout({ publishableKey, initialScenario }: { publishableKey: string; initialScenario: "multiroom" | "price_change" }) {
   const stripe = useMemo(() => publishableKey.startsWith("pk_test_") ? loadStripe(publishableKey) : null, [publishableKey]);
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [error, setError] = useState("");
@@ -198,6 +198,6 @@ export function RatehawkCertificationReviewCheckout({ publishableKey }: { publis
   if (!stripe) return <p role="alert" className="border border-red-200 bg-red-50 p-4 text-red-900">Stripe test mode is not configured.</p>;
   if (error) return <p role="alert" className="border border-red-200 bg-red-50 p-4 text-red-900">{error}</p>;
   if (!checkout) return <p role="status" className="border border-neutral-300 bg-white p-6">Preparing Stripe test checkout…</p>;
-  return <Elements stripe={stripe} options={{ clientSecret: checkout.clientSecret }}><CertificationPaymentForm checkout={checkout} /></Elements>;
+  return <Elements stripe={stripe} options={{ clientSecret: checkout.clientSecret }}><CertificationPaymentForm checkout={checkout} initialScenario={initialScenario} /></Elements>;
 }
 

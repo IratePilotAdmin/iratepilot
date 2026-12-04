@@ -155,6 +155,26 @@ export function buildRatehawkSandboxHotelpageRequest(input: {
   };
 }
 
+export function buildRatehawkSandboxHotelContentRequest(input: {
+  keyId: string;
+  apiKey: string;
+  hotelId: string;
+}): InventorySandboxRequest {
+  if (!/^[a-z0-9_-]{1,150}$/i.test(input.hotelId)) throw new Error("Invalid RateHawk hotel identifier.");
+  return {
+    supplierId: "ratehawk",
+    url: "https://api-sandbox.ratehawk.com/api/b2b/v3/hotel/info/",
+    method: "POST",
+    headers: {
+      Authorization: buildRatehawkAuthorization(input),
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "iRatePilot/1.0",
+    },
+    body: serializeJsonObject({ id: input.hotelId, language: "en" }),
+  };
+}
+
 export function buildRatehawkSandboxHotelPrebookRequest(input: {
   keyId: string;
   apiKey: string;

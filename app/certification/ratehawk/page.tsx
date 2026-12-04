@@ -4,7 +4,9 @@ import { notFound, redirect } from "next/navigation";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { RatehawkCertificationReviewCheckout } from "@/components/ratehawk/certification-review-checkout";
+import { RatehawkCertificationRecordingDetails } from "@/components/ratehawk/certification-recording-details";
 import { isRatehawkCertificationReviewer } from "@/lib/ratehawk/certification-review-access";
+import { getRatehawkRecordingDetails } from "@/services/hotel-suppliers/ratehawk-certification-runner.server";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -21,11 +23,17 @@ function dateOnly(daysFromNow: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export default async function RatehawkCertificationReviewPage() {
+export default async function RatehawkCertificationReviewPage({ searchParams }: {
+  searchParams: Promise<{ scenario?: string; search?: string }>;
+}) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/certification/ratehawk")}`);
   if (!isRatehawkCertificationReviewer(user.email)) notFound();
+  const query = await searchParams;
+  const scenario = query.scenario === "price_change" ? "price_change" : "multiroom";
+  const searched = query.search === "1";
+  const details = searched ? await getRatehawkRecordingDetails(scenario, process.env).catch(() => null) : null;
   const search = new URLSearchParams({
     destination: "Los Angeles",
     checkIn: dateOnly(30),
@@ -54,7 +62,22 @@ export default async function RatehawkCertificationReviewPage() {
             ["03", "Sandbox booking only", "The workflow uses RateHawk sandbox credentials, confirms a certification reservation, and cancels it."],
           ].map(([number, title, detail]) => <article key={number} className="bg-white p-6"><span className="text-xs font-semibold text-neutral-500">{number}</span><h2 className="mt-4 text-xl">{title}</h2><p className="mt-2 text-sm leading-6 text-neutral-600">{detail}</p></article>)}
         </div>
-        <RatehawkCertificationReviewCheckout publishableKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? ""} />
+        <section className="mb-8">
+          <h2 className="text-2xl">Search certification inventory</h2>
+          <form className="mt-4 flex flex-wrap items-end gap-3" action="/certification/ratehawk">
+            <input type="hidden" name="search" value="1" />
+            <label className="grid gap-1 text-sm">Recording scenario
+              <select name="scenario" defaultValue={scenario} className="border border-neutral-300 p-2">
+                <option value="multiroom">Conrad Los Angeles · two rooms</option>
+                <option value="price_change">Rosa Bell Motel · price change</option>
+              </select>
+            </label>
+            <button className="btn-primary" type="submit">Search RateHawk</button>
+          </form>
+          {details && <RatehawkCertificationRecordingDetails details={details} />}
+          {searched && !details && <p role="alert" className="mt-4 text-sm">RateHawk could not return the certification search results. Try the search again.</p>}
+        </section>
+        <RatehawkCertificationReviewCheckout publishableKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? ""} initialScenario={scenario} />
       </section>
     </main>
     <SiteFooter />

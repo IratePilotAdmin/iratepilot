@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   checkConradCertificationRate,
+  getRatehawkRecordingDetails,
   classifyRatehawkCertificationFailure,
   RatehawkCertificationRunnerError,
   runRatehawkCertificationScenario,
@@ -25,6 +26,42 @@ function jsonResponse(value: unknown) {
     headers: { "content-type": "application/json" },
   });
 }
+
+it("loads reviewer rates and matches room content without returning booking credentials", async () => {
+  const fetcher = vi.fn<import("../services/hotel-suppliers/inventory-sandbox-transport.server").InventorySandboxFetch>()
+    .mockResolvedValueOnce(jsonResponse({ status: "ok", data: { hotels: [{
+      hid: 10004834, id: "conrad_los_angeles", rates: [{
+        room_name: requestedConradRate, book_hash: "supplier-hash",
+        daily_prices: ["100.00", "100.00"], meal: "nomeal",
+        rg_ext: { class: 5, bedding: 3 }, amenities_data: ["non-smoking", "balcony"],
+        payment_options: { payment_types: [{ type: "deposit", amount: "200.00", currency_code: "USD",
+          tax_data: { taxes: [{ amount: "20.00" }] }, cancellation_penalties: { policies: [] },
+        }] },
+      }],
+    }] } }))
+    .mockResolvedValueOnce(jsonResponse({ status: "ok", data: {
+      hid: 10004834, name: "Conrad Los Angeles",
+      metapolicy_struct: { pets: [] }, metapolicy_extra_info: "Front desk is open 24 hours.",
+      room_groups: [{ rg_ext: { bedding: 3, class: 5 }, room_amenities: ["smoking"],
+        images_ext: [{ url: "https://cdn.ratehawk.net/t/{size}/room.jpg" }],
+      }],
+    } }));
+  const details = await getRatehawkRecordingDetails("multiroom", environment, fetcher);
+  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+    id: "conrad_los_angeles", language: "en",
+  });
+  expect(String(fetcher.mock.calls[1]?.[0])).toBe("https://api-sandbox.ratehawk.com/api/b2b/v3/hotel/info/");
+  expect(details).toMatchObject({
+    hotelContent: { metapolicy: { pets: [] }, metapolicyExtra: "Front desk is open 24 hours." },
+    rates: [{
+      requestedConradSuite: true,
+      images: ["https://cdn.ratehawk.net/t/640x480/room.jpg"],
+      amenities: ["non-smoking", "balcony"],
+      paymentOptions: [{ taxData: { taxes: [{ amount: "20.00" }] }, cancellation: { policies: [] } }],
+    }],
+  });
+  expect(JSON.stringify(details)).not.toContain("supplier-hash");
+});
 
 it("checks only the exact bookable Conrad rate for the reviewer dates and occupancy", async () => {
   const requestedName = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
