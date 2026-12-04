@@ -57,6 +57,14 @@ export function RatehawkCertificationRecordingDetails({ details }: { details: Re
         {hotel.metapolicyExtra && <p className="mt-2 whitespace-pre-wrap text-sm">{hotel.metapolicyExtra}</p>}
         <SupplierDetails title="Full hotel policies (metapolicy_struct)" data={hotel.metapolicy} />
         <SupplierDetails title="Additional hotel information (metapolicy_extra_info)" data={hotel.metapolicyExtra} />
+        {hotel.roomGroups.length > 0 && <details className="mt-3 border border-neutral-200 p-3">
+          <summary className="cursor-pointer font-medium">Hotel room photos and amenities</summary>
+          {hotel.roomGroups.map((group, index) => <article key={index} className="mt-4 border-t pt-3">
+            <h5 className="font-medium">{group.name}</h5>
+            {group.amenities.length > 0 && <p className="text-sm">{group.amenities.join(", ")}</p>}
+            <Photos images={group.images} subject={group.name} />
+          </article>)}
+        </details>}
       </> : <p className="mt-2 text-sm">Static hotel content was unavailable from RateHawk. The search rates are shown below.</p>}
     </section>
     <section className="border border-neutral-300 p-5">

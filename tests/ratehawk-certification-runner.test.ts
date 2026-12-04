@@ -42,8 +42,8 @@ it("loads reviewer rates and matches room content without returning booking cred
     .mockResolvedValueOnce(jsonResponse({ status: "ok", data: {
       hid: 10004834, name: "Conrad Los Angeles",
       metapolicy_struct: { pets: [] }, metapolicy_extra_info: "Front desk is open 24 hours.",
-      room_groups: [{ rg_ext: { bedding: 3, class: 5 }, room_amenities: ["smoking"],
-        images_ext: [{ url: "https://cdn.ratehawk.net/t/{size}/room.jpg" }],
+      room_groups: [{ name: "Junior Suite", rg_ext: { bedding: 3, class: 5 }, room_amenities: ["smoking"],
+        images_ext: [{ url: "https://cdn.worldota.net/t/{size}/room.jpg" }],
       }],
     } }));
   const details = await getRatehawkRecordingDetails("multiroom", environment, fetcher);
@@ -55,7 +55,7 @@ it("loads reviewer rates and matches room content without returning booking cred
     hotelContent: { metapolicy: { pets: [] }, metapolicyExtra: "Front desk is open 24 hours." },
     rates: [{
       requestedConradSuite: true,
-      images: ["https://cdn.ratehawk.net/t/640x480/room.jpg"],
+      images: ["https://cdn.worldota.net/t/640x480/room.jpg"],
       amenities: ["non-smoking", "balcony"],
       paymentOptions: [{ taxData: { taxes: [{ amount: "20.00" }] }, cancellation: { policies: [] } }],
     }],

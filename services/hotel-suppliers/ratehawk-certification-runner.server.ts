@@ -616,7 +616,8 @@ function supplierImages(value: Record<string, InventoryJsonValue> | null) {
     if (typeof image !== "string") return [];
     try {
       const url = new URL(image.replace("{size}", "640x480"));
-      return url.origin === "https://cdn.ratehawk.net" && !url.username && !url.password
+      return ["https://cdn.ratehawk.net", "https://cdn.worldota.net"].includes(url.origin)
+        && !url.username && !url.password
         ? [url.href] : [];
     } catch {
       return [];
@@ -725,6 +726,13 @@ export async function getRatehawkRecordingDetails(
       checkIn: boundedText(content.check_in_time),
       checkOut: boundedText(content.check_out_time),
       images: supplierImages(content),
+      roomGroups: arrayValue(content.room_groups).flatMap((item) => {
+        const group = objectValue(item);
+        const name = boundedText(group?.name);
+        const images = supplierImages(group);
+        const amenities = supplierTextList(group?.room_amenities);
+        return name && (images.length || amenities.length) ? [{ name, images, amenities }] : [];
+      }),
       metapolicyExtra: typeof content.metapolicy_extra_info === "string" ? content.metapolicy_extra_info : null,
       metapolicy: content.metapolicy_struct ?? null,
     } : null,
