@@ -12,7 +12,9 @@ describe("RateHawk certification reviewer safety boundary", () => {
     expect(access).toContain('HOTEL_INVENTORY_RATEHAWK_SANDBOX_ENABLED === "true"');
     expect(paymentRoute).toContain("if (intent.livemode");
     expect(completeRoute).toContain("paymentIntent.livemode");
-    expect(completeRoute).toContain('scenarioId: "citizenship"');
+    expect(completeRoute).toContain('scenarioId: parsed.data.scenarioId');
+    expect(completeRoute).toContain('z.enum(["multiroom", "price_change"])');
+    expect(completeRoute).toContain('checkIn: "2027-01-14"');
     expect(completeRoute).toContain("operationId: paymentIntent.id");
     expect(completeRoute).toContain("ratehawkWorkflowState");
     expect(completeRoute).toContain("RatehawkCertificationPartialFailure");

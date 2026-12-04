@@ -218,6 +218,48 @@ describe("RateHawk certification runner", () => {
     expect(first.partnerOrderId).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
+  it("runs Sofia's requested Conrad multiroom occupancy and fixed stay dates", async () => {
+    const fetcher = createFetcher("ok");
+
+    const result = await runRatehawkCertificationScenario({
+      environment,
+      scenarioId: "multiroom",
+      stayDates: { checkIn: "2027-01-14", checkOut: "2027-01-16" },
+      fetcher,
+      now: new Date("2026-12-04T12:00:00.000Z"),
+    });
+
+    expect(result).toMatchObject({
+      hotelId: 10004834,
+      checkIn: "2027-01-14",
+      checkOut: "2027-01-16",
+      residency: "uz",
+      roomCount: 2,
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+      checkin: "2027-01-14",
+      checkout: "2027-01-16",
+      residency: "uz",
+      guests: [
+        { adults: 2, children: [0] },
+        { adults: 2, children: [17] },
+      ],
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[3]?.[1]?.body)).rooms)
+      .toEqual([
+        { guests: [
+          { first_name: "AdultOne", last_name: "Ratehawk" },
+          { first_name: "AdultTwo", last_name: "Ratehawk" },
+          { first_name: "ChildZero", last_name: "Ratehawk", is_child: true, age: 0 },
+        ] },
+        { guests: [
+          { first_name: "AdultThree", last_name: "Ratehawk" },
+          { first_name: "AdultFour", last_name: "Ratehawk" },
+          { first_name: "ChildSeventeen", last_name: "Ratehawk", is_child: true, age: 17 },
+        ] },
+      ]);
+  });
+
   it("records and cancels an allocated order when a later supplier step fails", async () => {
     const allocated = vi.fn(async () => {});
     const baseFetcher = createFetcher("ok");

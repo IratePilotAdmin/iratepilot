@@ -53,6 +53,12 @@ type Scenario = {
 
 export type RatehawkCertificationScenarioResult = {
   scenario: RatehawkCertificationScenarioId;
+  hotelId: number;
+  checkIn: string;
+  checkOut: string;
+  residency: string;
+  roomCount: number;
+  priceChanged: boolean;
   partnerOrderId: string;
   finalStatus: "confirmed" | "failed" | "timed_out";
   finalError: string | null;
@@ -209,22 +215,20 @@ const scenarios: Record<RatehawkCertificationScenarioId, Scenario> = {
   multiroom: {
     id: "multiroom",
     hotelId: 10004834,
-    residency: "us",
+    residency: "uz",
     searchGuests: [
-      { adults: 2, children: [3] },
-      { adults: 2, children: [1, 5, 17] },
+      { adults: 2, children: [0] },
+      { adults: 2, children: [17] },
     ],
     rooms: [
       { guests: [
         { firstName: "AdultOne", lastName: "Ratehawk" },
         { firstName: "AdultTwo", lastName: "Ratehawk" },
-        { firstName: "ChildThree", lastName: "Ratehawk", isChild: true, age: 3 },
+        { firstName: "ChildZero", lastName: "Ratehawk", isChild: true, age: 0 },
       ] },
       { guests: [
         { firstName: "AdultThree", lastName: "Ratehawk" },
         { firstName: "AdultFour", lastName: "Ratehawk" },
-        { firstName: "ChildOne", lastName: "Ratehawk", isChild: true, age: 1 },
-        { firstName: "ChildFive", lastName: "Ratehawk", isChild: true, age: 5 },
         { firstName: "ChildSeventeen", lastName: "Ratehawk", isChild: true, age: 17 },
       ] },
     ],
@@ -420,6 +424,7 @@ export async function runRatehawkCertificationScenario(options: {
   onPartnerOrderId?: (partnerOrderId: string) => Promise<void>;
   fetcher?: InventorySandboxFetch;
   now?: Date;
+  stayDates?: { checkIn: string; checkOut: string };
   executionNow?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
 }): Promise<RatehawkCertificationScenarioResult> {
@@ -437,8 +442,19 @@ export async function runRatehawkCertificationScenario(options: {
   if (!scenario || Number.isNaN(now.getTime())) {
     throw new RatehawkCertificationRunnerError("invalid_response");
   }
-  const checkin = dateOnly(addDays(now, 30));
-  const checkout = dateOnly(addDays(now, 32));
+  const defaultCheckIn = dateOnly(addDays(now, 30));
+  const defaultCheckOut = dateOnly(addDays(now, 32));
+  const checkin = options.stayDates?.checkIn ?? defaultCheckIn;
+  const checkout = options.stayDates?.checkOut ?? defaultCheckOut;
+  const checkInDate = new Date(`${checkin}T00:00:00Z`);
+  const checkOutDate = new Date(`${checkout}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(checkin)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(checkout)
+    || !Number.isFinite(checkInDate.getTime())
+    || !Number.isFinite(checkOutDate.getTime())
+    || checkOutDate <= checkInDate) {
+    throw new RatehawkCertificationRunnerError("invalid_response");
+  }
   const hotelpage = await request(buildRatehawkSandboxHotelpageRequest({
     keyId,
     apiKey,
@@ -575,6 +591,12 @@ export async function runRatehawkCertificationScenario(options: {
 
     return {
       scenario: scenario.id,
+      hotelId: scenario.hotelId,
+      checkIn: checkin,
+      checkOut: checkout,
+      residency: scenario.residency,
+      roomCount: scenario.rooms.length,
+      priceChanged: prebookPriceChanged(prebook),
       partnerOrderId: acceptedPartnerOrderId,
       finalStatus: final.status,
       finalError: final.status === "failed" ? final.error : null,

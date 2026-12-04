@@ -12,6 +12,13 @@ type Checkout = {
 };
 
 type CompletedResult = {
+  scenario: "multiroom" | "price_change";
+  hotelId: number;
+  checkIn: string;
+  checkOut: string;
+  residency: string;
+  roomCount: number;
+  priceChanged: boolean;
   partnerOrderId: string;
   finalStatus: string;
   cancelled: boolean;
@@ -26,6 +33,7 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<CompletedResult | null>(null);
+  const [scenarioId, setScenarioId] = useState<"multiroom" | "price_change">("multiroom");
 
   async function pay(event: FormEvent) {
     event.preventDefault();
@@ -61,6 +69,7 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
       body: JSON.stringify({
         paymentIntentId: checkout.paymentIntentId,
         confirmation: "RUN RATEHAWK SANDBOX BOOKING",
+        scenarioId,
       }),
     });
     const body = await response.json();
@@ -75,6 +84,20 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
   }
 
   return <div className="grid gap-6">
+    <section className="border border-neutral-300 bg-white p-6">
+      <span className="section-kicker">Recording scenario</span>
+      <h2 className="mt-3 text-2xl">Choose the RateHawk certification order.</h2>
+      <div className="mt-5 grid gap-3 md:grid-cols-2">
+        <button type="button" disabled={paymentComplete || busy} onClick={() => setScenarioId("multiroom")} className={`border p-4 text-left ${scenarioId === "multiroom" ? "border-black bg-neutral-950 text-white" : "border-neutral-300"}`}>
+          <strong className="block">Conrad Los Angeles · 10004834</strong>
+          <span className="mt-2 block text-sm leading-6">January 14–16, 2027 · Uzbekistan residency · two rooms · two adults plus child age 0, then two adults plus child age 17.</span>
+        </button>
+        <button type="button" disabled={paymentComplete || busy} onClick={() => setScenarioId("price_change")} className={`border p-4 text-left ${scenarioId === "price_change" ? "border-black bg-neutral-950 text-white" : "border-neutral-300"}`}>
+          <strong className="block">Rosa Bell Motel · 8819557</strong>
+          <span className="mt-2 block text-sm leading-6">One room · two adults · sandbox price-change tolerance enabled so the recording can show the supplier price-change result.</span>
+        </button>
+      </div>
+    </section>
     <form onSubmit={pay} className="grid gap-5 border border-neutral-300 bg-white p-6">
       <div>
         <span className="section-kicker">Step 1 · Stripe test payment</span>
@@ -91,6 +114,11 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
       <p className="mt-2 text-sm leading-6 text-neutral-600">After the test payment succeeds, this runs RateHawk’s documented sandbox booking flow, polls final status, cancels the confirmed test reservation, and refunds the Stripe test charge.</p>
       <button type="button" className="btn-primary mt-5" disabled={!paymentComplete || busy || Boolean(result)} onClick={runBooking}>{result ? "Sandbox lifecycle completed" : busy ? "Running sandbox lifecycle…" : "Run test booking and cancellation"}</button>
       {result ? <dl className="mt-6 grid gap-3 border-t pt-5 text-sm sm:grid-cols-2">
+        <div><dt className="text-neutral-500">Scenario</dt><dd className="font-semibold">{result.scenario === "multiroom" ? "Conrad multiroom" : "Rosa Bell price change"}</dd></div>
+        <div><dt className="text-neutral-500">Hotel ID</dt><dd className="font-semibold">{result.hotelId}</dd></div>
+        <div><dt className="text-neutral-500">Stay</dt><dd className="font-semibold">{result.checkIn} to {result.checkOut}</dd></div>
+        <div><dt className="text-neutral-500">Residency / rooms</dt><dd className="font-semibold">{result.residency.toUpperCase()} · {result.roomCount}</dd></div>
+        <div><dt className="text-neutral-500">Price change</dt><dd className="font-semibold">{result.priceChanged ? "Supplier change returned" : "No supplier change"}</dd></div>
         <div><dt className="text-neutral-500">RateHawk order</dt><dd className="break-all font-semibold">{result.partnerOrderId}</dd></div>
         <div><dt className="text-neutral-500">Final status</dt><dd className="font-semibold">{result.finalStatus}</dd></div>
         <div><dt className="text-neutral-500">Cancellation</dt><dd className="font-semibold">{result.cancelled ? "Completed" : "Not completed"}</dd></div>

@@ -14,6 +14,7 @@ export const maxDuration = 300;
 const requestSchema = z.object({
   paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9_]+$/).max(255),
   confirmation: z.literal("RUN RATEHAWK SANDBOX BOOKING"),
+  scenarioId: z.enum(["multiroom", "price_change"]),
 });
 
 export async function POST(request: Request) {
@@ -41,6 +42,13 @@ export async function POST(request: Request) {
     return NextResponse.json({
       data: {
         paymentIntentId: paymentIntent.id,
+        scenario: paymentIntent.metadata.ratehawkScenario ?? parsed.data.scenarioId,
+        hotelId: Number(paymentIntent.metadata.ratehawkHotelId || (parsed.data.scenarioId === "multiroom" ? 10004834 : 8819557)),
+        checkIn: paymentIntent.metadata.ratehawkCheckIn ?? "",
+        checkOut: paymentIntent.metadata.ratehawkCheckOut ?? "",
+        residency: paymentIntent.metadata.ratehawkResidency ?? (parsed.data.scenarioId === "multiroom" ? "uz" : "us"),
+        roomCount: Number(paymentIntent.metadata.ratehawkRoomCount || (parsed.data.scenarioId === "multiroom" ? 2 : 1)),
+        priceChanged: paymentIntent.metadata.ratehawkPriceChanged === "true",
         partnerOrderId: paymentIntent.metadata.ratehawkOrderId,
         finalStatus: "confirmed",
         cancelled: true,
@@ -54,8 +62,11 @@ export async function POST(request: Request) {
   try {
     const result = await runRatehawkCertificationScenario({
       environment: process.env,
-      scenarioId: "citizenship",
+      scenarioId: parsed.data.scenarioId,
       operationId: paymentIntent.id,
+      ...(parsed.data.scenarioId === "multiroom" ? {
+        stayDates: { checkIn: "2027-01-14", checkOut: "2027-01-16" },
+      } : {}),
       onPartnerOrderId: async (partnerOrderId) => {
         await stripe.paymentIntents.update(paymentIntent.id, {
           metadata: {
@@ -88,12 +99,26 @@ export async function POST(request: Request) {
         ratehawkCancelled: "true",
         ratehawkWorkflowState: "completed",
         testPaymentRefunded: String(refunded),
+        ratehawkScenario: result.scenario,
+        ratehawkHotelId: String(result.hotelId),
+        ratehawkCheckIn: result.checkIn,
+        ratehawkCheckOut: result.checkOut,
+        ratehawkResidency: result.residency,
+        ratehawkRoomCount: String(result.roomCount),
+        ratehawkPriceChanged: String(result.priceChanged),
       },
     });
 
     return NextResponse.json({
       data: {
         paymentIntentId: paymentIntent.id,
+        scenario: result.scenario,
+        hotelId: result.hotelId,
+        checkIn: result.checkIn,
+        checkOut: result.checkOut,
+        residency: result.residency,
+        roomCount: result.roomCount,
+        priceChanged: result.priceChanged,
         partnerOrderId: result.partnerOrderId,
         finalStatus: result.finalStatus,
         cancelled: result.cancelled,
