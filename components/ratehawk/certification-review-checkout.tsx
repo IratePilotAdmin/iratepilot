@@ -23,6 +23,27 @@ type CompletedResult = {
   finalStatus: string;
   cancelled: boolean;
   refunded: boolean;
+  evidence: {
+    propertyName: string;
+    rate: {
+      roomName: string | null;
+      meal: string | null;
+      dailyPrices: string[];
+      paymentType: string | null;
+      paymentAmount: string | null;
+      paymentCurrency: string | null;
+      freeCancellationBefore: string | null;
+      cancellationPolicyCount: number;
+      taxCount: number;
+    };
+    steps: Array<{
+      step: string;
+      endpoint: string;
+      requestSummary: string;
+      responseSummary: string;
+    }>;
+    safetyNote: string;
+  } | null;
 };
 
 function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
@@ -125,6 +146,32 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
         <div><dt className="text-neutral-500">Stripe test refund</dt><dd className="font-semibold">{result.refunded ? "Completed" : "Pending"}</dd></div>
       </dl> : null}
     </section>
+    {result?.evidence ? <section className="border border-neutral-300 bg-white p-6">
+      <span className="section-kicker">Certification evidence</span>
+      <h2 className="mt-3 text-2xl">Sanitized RateHawk request and response trace.</h2>
+      <p className="mt-2 text-sm leading-6 text-neutral-600">{result.evidence.propertyName} · the values below come from the completed sandbox lifecycle and omit all secrets and personal data.</p>
+
+      <dl className="mt-6 grid gap-3 border-y py-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        <div><dt className="text-neutral-500">Room name</dt><dd className="font-semibold">{result.evidence.rate.roomName ?? "Not returned"}</dd></div>
+        <div><dt className="text-neutral-500">Meal</dt><dd className="font-semibold">{result.evidence.rate.meal ?? "Not returned"}</dd></div>
+        <div><dt className="text-neutral-500">Daily prices</dt><dd className="font-semibold">{result.evidence.rate.dailyPrices.length ? result.evidence.rate.dailyPrices.join(" · ") : "Not returned"}</dd></div>
+        <div><dt className="text-neutral-500">Payment option</dt><dd className="font-semibold">{[result.evidence.rate.paymentType, result.evidence.rate.paymentAmount, result.evidence.rate.paymentCurrency].filter(Boolean).join(" · ") || "Not returned"}</dd></div>
+        <div><dt className="text-neutral-500">Free cancellation before</dt><dd className="font-semibold">{result.evidence.rate.freeCancellationBefore ?? "Not returned"}</dd></div>
+        <div><dt className="text-neutral-500">Policy / tax records</dt><dd className="font-semibold">{result.evidence.rate.cancellationPolicyCount} cancellation · {result.evidence.rate.taxCount} tax</dd></div>
+      </dl>
+
+      <div className="mt-6 grid gap-4">
+        {result.evidence.steps.map((entry, index) => <article key={`${entry.step}-${index}`} className="border border-neutral-200 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">{index + 1}. {entry.step}</h3>
+            <code className="break-all text-xs text-neutral-500">{entry.endpoint}</code>
+          </div>
+          <p className="mt-3 text-sm leading-6"><strong>Request:</strong> {entry.requestSummary}</p>
+          <p className="mt-1 text-sm leading-6"><strong>Response:</strong> {entry.responseSummary}</p>
+        </article>)}
+      </div>
+      <p className="mt-5 border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">{result.evidence.safetyNote}</p>
+    </section> : result ? <p className="border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-700">This completed result predates the sanitized evidence trace. Run a fresh sandbox scenario to capture the reviewer evidence.</p> : null}
     {message ? <p role="status" className="border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950">{message}</p> : null}
   </div>;
 }

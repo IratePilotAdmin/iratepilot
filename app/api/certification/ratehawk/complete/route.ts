@@ -53,6 +53,7 @@ export async function POST(request: Request) {
         finalStatus: "confirmed",
         cancelled: true,
         refunded: paymentIntent.metadata.testPaymentRefunded === "true",
+        evidence: null,
       },
       duplicate: true,
       message: "The completed certification result was returned. No duplicate booking was created.",
@@ -125,6 +126,7 @@ export async function POST(request: Request) {
         cancellationAmount: result.cancellationAmount,
         cancellationCurrency: result.cancellationCurrency,
         refunded,
+        evidence: result.evidence,
       },
       message: "The RateHawk sandbox booking was confirmed and cancelled, and the Stripe test payment was refunded.",
     }, { headers: { "Cache-Control": "no-store" } });

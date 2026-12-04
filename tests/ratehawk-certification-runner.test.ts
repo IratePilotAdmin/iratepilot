@@ -46,7 +46,22 @@ function createFetcher(finalStatus: "ok" | "error", options?: {
         status: "ok",
         data: {
           changes: { price_changed: options?.priceChanged ?? false },
-          hotels: [{ rates: [{ book_hash: "booking-rate-hash" }] }],
+          hotels: [{ rates: [{
+            book_hash: "booking-rate-hash",
+            room_name: "Deluxe sandbox room",
+            meal: "breakfast",
+            daily_prices: ["100.00", "105.00"],
+            payment_options: { payment_types: [{
+              type: "deposit",
+              amount: "205.00",
+              currency_code: "USD",
+              cancellation_penalties: {
+                free_cancellation_before: "2026-11-25T18:00:00Z",
+                policies: [{ start_at: null, end_at: null, amount_charge: "0.00" }],
+              },
+              tax_data: { taxes: [{ name: "city_tax", amount: "10.00", currency_code: "USD" }] },
+            }] },
+          }] }],
         },
       });
     }
@@ -174,6 +189,22 @@ describe("RateHawk certification runner", () => {
       statusAttempts: 1,
     });
     expect(result.partnerOrderId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(result.evidence).toMatchObject({
+      propertyName: "Conrad Los Angeles",
+      rate: {
+        roomName: "Deluxe sandbox room",
+        meal: "breakfast",
+        dailyPrices: ["100.00", "105.00"],
+        paymentType: "deposit",
+        paymentAmount: "205.00",
+        paymentCurrency: "USD",
+        cancellationPolicyCount: 1,
+        taxCount: 1,
+      },
+    });
+    expect(result.evidence.steps).toHaveLength(6);
+    expect(JSON.stringify(result.evidence)).not.toContain("ratehawk-api-key");
+    expect(JSON.stringify(result.evidence)).not.toContain("booking-rate-hash");
     expect(fetcher).toHaveBeenCalledTimes(6);
 
     const hotelpage = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
