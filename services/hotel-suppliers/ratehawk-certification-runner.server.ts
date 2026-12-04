@@ -615,7 +615,7 @@ function supplierImages(value: Record<string, InventoryJsonValue> | null) {
   return [...new Set(raw.flatMap((image) => {
     if (typeof image !== "string") return [];
     try {
-      const url = new URL(image.replace("{size}", "640x480"));
+      const url = new URL(image.replace("{size}", "1024x768"));
       return ["https://cdn.ratehawk.net", "https://cdn.worldota.net"].includes(url.origin)
         && !url.username && !url.password
         ? [url.href] : [];

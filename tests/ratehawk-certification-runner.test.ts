@@ -55,7 +55,7 @@ it("loads reviewer rates and matches room content without returning booking cred
     hotelContent: { metapolicy: { pets: [] }, metapolicyExtra: "Front desk is open 24 hours." },
     rates: [{
       requestedConradSuite: true,
-      images: ["https://cdn.worldota.net/t/640x480/room.jpg"],
+      images: ["https://cdn.worldota.net/t/1024x768/room.jpg"],
       amenities: ["non-smoking", "balcony"],
       paymentOptions: [{ taxData: { taxes: [{ amount: "20.00" }] }, cancellation: { policies: [] } }],
     }],
