@@ -112,6 +112,7 @@ function CertificationPaymentForm({ checkout }: { checkout: Checkout }) {
         <button type="button" disabled={paymentComplete || busy} onClick={() => setScenarioId("multiroom")} className={`border p-4 text-left ${scenarioId === "multiroom" ? "border-black bg-neutral-950 text-white" : "border-neutral-300"}`}>
           <strong className="block">Conrad Los Angeles · 10004834</strong>
           <span className="mt-2 block text-sm leading-6">January 14–16, 2027 · Uzbekistan residency · two rooms · two adults plus child age 0, then two adults plus child age 17.</span>
+          <span className="mt-1 block text-sm">Required rate: Junior Suite (smoking, bed type is subject to availability (child meal not included)).</span>
         </button>
         <button type="button" disabled={paymentComplete || busy} onClick={() => setScenarioId("price_change")} className={`border p-4 text-left ${scenarioId === "price_change" ? "border-black bg-neutral-950 text-white" : "border-neutral-300"}`}>
           <strong className="block">Rosa Bell Motel · 8819557</strong>

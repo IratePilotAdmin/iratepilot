@@ -17,6 +17,7 @@ const environment = {
   HOTEL_INVENTORY_RATEHAWK_KEY_ID: "partner-id",
   HOTEL_INVENTORY_RATEHAWK_API_KEY: "ratehawk-api-key",
 };
+const requestedConradRate = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
 
 function jsonResponse(value: unknown) {
   return new Response(JSON.stringify(value), {
@@ -55,6 +56,7 @@ function createFetcher(finalStatus: "ok" | "error", options?: {
   priceChanged?: boolean;
   cancellationErrors?: string[];
   finishStatus?: number;
+  conradRate?: "available" | "changed-at-prebook";
 }) {
   let partnerOrderId = "";
   const cancellationErrors = [...(options?.cancellationErrors ?? [])];
@@ -64,7 +66,10 @@ function createFetcher(finalStatus: "ok" | "error", options?: {
     if (url.endsWith("/search/hp/")) {
       return jsonResponse({
         status: "ok",
-        data: { hotels: [{ rates: [{ book_hash: "search-rate-hash" }] }] },
+        data: { hotels: [{ rates: [
+          { book_hash: "search-rate-hash", room_name: "Deluxe sandbox room" },
+          ...(options?.conradRate ? [{ book_hash: "junior-search-hash", room_name: requestedConradRate }] : []),
+        ] }] },
       });
     }
     if (url.endsWith("/hotel/prebook/")) {
@@ -74,7 +79,7 @@ function createFetcher(finalStatus: "ok" | "error", options?: {
           changes: { price_changed: options?.priceChanged ?? false },
           hotels: [{ rates: [{
             book_hash: "booking-rate-hash",
-            room_name: "Deluxe sandbox room",
+            room_name: options?.conradRate === "available" ? requestedConradRate : "Deluxe sandbox room",
             meal: "breakfast",
             daily_prices: ["100.00", "105.00"],
             payment_options: { payment_types: [{
@@ -276,11 +281,12 @@ describe("RateHawk certification runner", () => {
   });
 
   it("runs Sofia's requested Conrad multiroom occupancy and fixed stay dates", async () => {
-    const fetcher = createFetcher("ok");
+    const fetcher = createFetcher("ok", { conradRate: "available" });
 
     const result = await runRatehawkCertificationScenario({
       environment,
       scenarioId: "multiroom",
+      requireConradJuniorSuite: true,
       stayDates: { checkIn: "2027-01-14", checkOut: "2027-01-16" },
       fetcher,
       now: new Date("2026-12-04T12:00:00.000Z"),
@@ -293,6 +299,8 @@ describe("RateHawk certification runner", () => {
       residency: "uz",
       roomCount: 2,
     });
+    expect(result.evidence.rate.roomName).toBe(requestedConradRate);
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).hash).toBe("junior-search-hash");
     expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
       checkin: "2027-01-14",
       checkout: "2027-01-16",
@@ -316,6 +324,17 @@ describe("RateHawk certification runner", () => {
         ] },
       ]);
   });
+
+  it.each([undefined, "changed-at-prebook"] as const)(
+    "stops before creating a supplier order when the exact Conrad rate is unavailable (%s)",
+    async (conradRate) => {
+      const fetcher = createFetcher("ok", { conradRate });
+      await expect(runRatehawkCertificationScenario({
+        environment, scenarioId: "multiroom", requireConradJuniorSuite: true, fetcher,
+      })).rejects.toMatchObject({ code: "conrad_rate_unavailable" });
+      expect(fetcher).toHaveBeenCalledTimes(conradRate ? 2 : 1);
+    },
+  );
 
   it("records and cancels an allocated order when a later supplier step fails", async () => {
     const allocated = vi.fn(async () => {});

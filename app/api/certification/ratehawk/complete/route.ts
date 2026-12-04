@@ -7,6 +7,7 @@ import {
   classifyRatehawkCertificationFailure,
   conradCertificationStay,
   RatehawkCertificationPartialFailure,
+  RatehawkCertificationRunnerError,
   runRatehawkCertificationScenario,
 } from "@/services/hotel-suppliers/ratehawk-certification-runner.server";
 
@@ -68,6 +69,7 @@ export async function POST(request: Request) {
       operationId: paymentIntent.id,
       ...(parsed.data.scenarioId === "multiroom" ? {
         stayDates: conradCertificationStay,
+        requireConradJuniorSuite: true,
       } : {}),
       onPartnerOrderId: async (partnerOrderId) => {
         await stripe.paymentIntents.update(paymentIntent.id, {
@@ -133,6 +135,11 @@ export async function POST(request: Request) {
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("RateHawk certification reviewer workflow failed", classifyRatehawkCertificationFailure(error));
+    if (error instanceof RatehawkCertificationRunnerError && error.code === "conrad_rate_unavailable") {
+      return NextResponse.json({
+        error: "RateHawk did not confirm the requested Conrad Junior Suite. No supplier order was created. You can retry with this test payment.",
+      }, { status: 409 });
+    }
     if (error instanceof RatehawkCertificationPartialFailure) {
       let refunded = false;
       try {

@@ -101,6 +101,7 @@ export class RatehawkCertificationRunnerError extends Error {
     | "credentials_not_ready"
     | "execution_budget_exhausted"
     | "invalid_response"
+    | "conrad_rate_unavailable"
     | "booking_form_failed"
     | "unexpected_outcome",
   readonly outcome?: {
@@ -379,8 +380,10 @@ function firstRate(response: InventoryJsonValue) {
   return null;
 }
 
-function rateEvidence(response: InventoryJsonValue): RatehawkCertificationRateEvidence {
-  const rate = firstRate(response);
+function rateEvidence(response: InventoryJsonValue, selectedHash?: string): RatehawkCertificationRateEvidence {
+  const rate = selectedHash
+    ? objectValue(conradResponseRates(response).find((value) => conradRateHash(value) === selectedHash))
+    : firstRate(response);
   const roomData = objectValue(rate?.room_data_trans);
   const mealData = objectValue(rate?.meal_data);
   const paymentOptions = objectValue(rate?.payment_options);
@@ -517,6 +520,36 @@ const retryableCancellationErrors = new Set(["lock", "order_not_found", "unknown
 export const conradCertificationStay = { checkIn: "2027-01-14", checkOut: "2027-01-16" };
 const conradRequestedRate = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
 
+function normalizeRoomName(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function conradRateHash(rateValue: InventoryJsonValue) {
+  const rate = objectValue(rateValue);
+  const name = boundedText(rate?.room_name);
+  const hash = rate?.book_hash;
+  if (name && normalizeRoomName(name) === normalizeRoomName(conradRequestedRate)
+    && typeof hash === "string" && hash.length > 0 && hash.length <= 256) return hash;
+  return null;
+}
+
+function conradResponseRates(response: InventoryJsonValue) {
+  const root = objectValue(response);
+  const data = objectValue(root?.data);
+  if (root?.status !== "ok" || !Array.isArray(data?.hotels)) {
+    throw new RatehawkCertificationRunnerError("invalid_response");
+  }
+  return data.hotels.flatMap((value) => arrayValue(objectValue(value)?.rates));
+}
+
+function requireConradRateHash(response: InventoryJsonValue) {
+  for (const rate of conradResponseRates(response)) {
+    const hash = conradRateHash(rate);
+    if (hash) return hash;
+  }
+  throw new RatehawkCertificationRunnerError("conrad_rate_unavailable");
+}
+
 async function searchScenarioRates(
   scenario: Scenario,
   stay: { checkIn: string; checkOut: string },
@@ -547,27 +580,16 @@ export async function checkConradCertificationRate(
 ) {
   const scenario = scenarios.multiroom;
   const response = await searchScenarioRates(scenario, conradCertificationStay, environment, fetcher);
-  const root = objectValue(response);
-  const data = objectValue(root?.data);
-  if (root?.status !== "ok" || !Array.isArray(data?.hotels)) {
-    throw new RatehawkCertificationRunnerError("invalid_response");
-  }
-  const rates = data.hotels.flatMap((value) => arrayValue(objectValue(value)?.rates));
-  const normalizeName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const targetName = normalizeName(conradRequestedRate);
+  const rates = conradResponseRates(response);
   const juniorSuiteNames = new Set<string>();
   let namedRateCount = 0;
-  let exactRateAvailable = false;
   for (const value of rates) {
     const rate = objectValue(value);
     const name = boundedText(rate?.room_name);
     if (!name) continue;
     namedRateCount++;
-    const normalized = normalizeName(name);
+    const normalized = normalizeRoomName(name);
     if (normalized.includes("junior suite")) juniorSuiteNames.add(name);
-    if (normalized === targetName
-      && typeof rate?.book_hash === "string" && rate.book_hash.length > 0
-      && rate.book_hash.length <= 256) exactRateAvailable = true;
   }
   return {
     hotelId: scenario.hotelId,
@@ -577,7 +599,7 @@ export async function checkConradCertificationRate(
     requestedRate: conradRequestedRate,
     rateCount: rates.length,
     namedRateCount,
-    exactRateAvailable,
+    exactRateAvailable: rates.some(conradRateHash),
     juniorSuiteNames: [...juniorSuiteNames].slice(0, 20),
   };
 }
@@ -590,6 +612,7 @@ export async function runRatehawkCertificationScenario(options: {
   fetcher?: InventorySandboxFetch;
   now?: Date;
   stayDates?: { checkIn: string; checkOut: string };
+  requireConradJuniorSuite?: boolean;
   executionNow?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
 }): Promise<RatehawkCertificationScenarioResult> {
@@ -623,14 +646,16 @@ export async function runRatehawkCertificationScenario(options: {
   const hotelpage = await searchScenarioRates(
     scenario, { checkIn: checkin, checkOut: checkout }, options.environment, options.fetcher,
   );
-  const rateHash = firstHash(hotelpage, "book_hash");
+  const requireExactRate = scenario.id === "multiroom" && options.requireConradJuniorSuite === true;
+  const rateHash = requireExactRate ? requireConradRateHash(hotelpage) : firstHash(hotelpage, "book_hash");
   const prebook = await request(buildRatehawkSandboxHotelPrebookRequest({
     keyId,
     apiKey,
     rateHash,
     priceIncreasePercent: scenario.priceIncreasePercent,
   }), { environment: options.environment, fetcher: options.fetcher, timeoutMs: 60_000 });
-  const bookHash = firstHash(prebook, "book_hash");
+  // Prebook must still identify the requested suite before any supplier order is created.
+  const bookHash = requireExactRate ? requireConradRateHash(prebook) : firstHash(prebook, "book_hash");
 
   let acceptedPayment: ReturnType<typeof paymentType> | null = null;
   let partnerOrderAttempt = 0;
@@ -763,7 +788,7 @@ export async function runRatehawkCertificationScenario(options: {
       cancellationCurrency: completedCancellation?.currencyCode ?? null,
       evidence: {
         propertyName: scenarioPropertyName(scenario),
-        rate: rateEvidence(prebook),
+        rate: rateEvidence(prebook, requireExactRate ? bookHash : undefined),
         steps: [
           {
             step: "Hotelpage search",
