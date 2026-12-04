@@ -43,6 +43,7 @@ export default async function RatehawkCertificationReviewPage() {
           <h1 className="mt-4 max-w-4xl text-4xl sm:text-6xl">Review booking, payment, and cancellation without Production traffic.</h1>
           <p className="mt-5 max-w-3xl leading-7 text-neutral-300">This private Preview uses RateHawk sandbox inventory and Stripe test mode only. Every supplier reservation is a certification test and is cancelled during the same workflow. No real card charge or Production booking can be created.</p>
           <Link className="mt-7 inline-flex border border-white/60 px-5 py-3 text-sm font-semibold hover:bg-white hover:text-black" href={`/search?${search.toString()}`}>Open Los Angeles certification search</Link>
+          <a className="mt-7 inline-flex px-5 py-3 text-sm font-semibold underline" href="/api/certification/ratehawk/conrad-availability" target="_blank" rel="noreferrer">Check Conrad Junior Suite availability</a>
         </div>
       </section>
       <section className="container-page py-10">

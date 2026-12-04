@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  checkConradCertificationRate,
   classifyRatehawkCertificationFailure,
   RatehawkCertificationRunnerError,
   runRatehawkCertificationScenario,
@@ -23,6 +24,31 @@ function jsonResponse(value: unknown) {
     headers: { "content-type": "application/json" },
   });
 }
+
+it("checks only the exact bookable Conrad rate for the reviewer dates and occupancy", async () => {
+  const requestedName = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
+  const rates = [
+    { room_name: "Junior Suite (non-smoking)", book_hash: "other-rate-hash" },
+    { room_name: requestedName },
+  ];
+  const fetcher = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+    jsonResponse({ status: "ok", data: { hotels: [{ rates }] } }),
+  );
+  expect(await checkConradCertificationRate(environment, fetcher)).toMatchObject({
+    exactRateAvailable: false,
+    rateCount: 2,
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(String(fetcher.mock.calls[0]?.[0])).toBe("https://api-sandbox.ratehawk.com/api/b2b/v3/search/hp/");
+  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+    checkin: "2027-01-14", checkout: "2027-01-16", hid: 10004834, residency: "uz",
+    guests: [{ adults: 2, children: [0] }, { adults: 2, children: [17] }],
+  });
+  rates[1] = { room_name: requestedName, book_hash: "exact-rate-hash" };
+  const result = await checkConradCertificationRate(environment, fetcher);
+  expect(result.exactRateAvailable).toBe(true);
+  expect(JSON.stringify(result)).not.toContain("exact-rate-hash");
+});
 
 function createFetcher(finalStatus: "ok" | "error", options?: {
   finalError?: string;

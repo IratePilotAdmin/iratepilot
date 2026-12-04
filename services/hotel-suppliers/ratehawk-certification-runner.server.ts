@@ -514,6 +514,74 @@ const cancellationRetryIntervalMs = 3_000;
 const cancellationMaximumAttempts = 3;
 const retryableCancellationErrors = new Set(["lock", "order_not_found", "unknown"]);
 
+export const conradCertificationStay = { checkIn: "2027-01-14", checkOut: "2027-01-16" };
+const conradRequestedRate = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
+
+async function searchScenarioRates(
+  scenario: Scenario,
+  stay: { checkIn: string; checkOut: string },
+  environment: Record<string, string | undefined>,
+  fetcher?: InventorySandboxFetch,
+) {
+  const keyId = environment.HOTEL_INVENTORY_RATEHAWK_KEY_ID?.trim();
+  const apiKey = environment.HOTEL_INVENTORY_RATEHAWK_API_KEY?.trim();
+  if (!keyId || !apiKey) throw new RatehawkCertificationRunnerError("credentials_not_ready");
+  return request(buildRatehawkSandboxHotelpageRequest({
+    keyId,
+    apiKey,
+    payload: {
+      checkin: stay.checkIn,
+      checkout: stay.checkOut,
+      residency: scenario.residency,
+      language: "en",
+      guests: scenario.searchGuests,
+      hid: scenario.hotelId,
+      currency: "USD",
+    },
+  }), { environment, fetcher, timeoutMs: 5_000 });
+}
+
+export async function checkConradCertificationRate(
+  environment: Record<string, string | undefined>,
+  fetcher?: InventorySandboxFetch,
+) {
+  const scenario = scenarios.multiroom;
+  const response = await searchScenarioRates(scenario, conradCertificationStay, environment, fetcher);
+  const root = objectValue(response);
+  const data = objectValue(root?.data);
+  if (root?.status !== "ok" || !Array.isArray(data?.hotels)) {
+    throw new RatehawkCertificationRunnerError("invalid_response");
+  }
+  const rates = data.hotels.flatMap((value) => arrayValue(objectValue(value)?.rates));
+  const normalizeName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const targetName = normalizeName(conradRequestedRate);
+  const juniorSuiteNames = new Set<string>();
+  let namedRateCount = 0;
+  let exactRateAvailable = false;
+  for (const value of rates) {
+    const rate = objectValue(value);
+    const name = boundedText(rate?.room_name);
+    if (!name) continue;
+    namedRateCount++;
+    const normalized = normalizeName(name);
+    if (normalized.includes("junior suite")) juniorSuiteNames.add(name);
+    if (normalized === targetName
+      && typeof rate?.book_hash === "string" && rate.book_hash.length > 0
+      && rate.book_hash.length <= 256) exactRateAvailable = true;
+  }
+  return {
+    hotelId: scenario.hotelId,
+    stay: conradCertificationStay,
+    residency: scenario.residency,
+    rooms: scenario.searchGuests,
+    requestedRate: conradRequestedRate,
+    rateCount: rates.length,
+    namedRateCount,
+    exactRateAvailable,
+    juniorSuiteNames: [...juniorSuiteNames].slice(0, 20),
+  };
+}
+
 export async function runRatehawkCertificationScenario(options: {
   environment: Record<string, string | undefined>;
   scenarioId: RatehawkCertificationScenarioId;
@@ -552,19 +620,9 @@ export async function runRatehawkCertificationScenario(options: {
     || checkOutDate <= checkInDate) {
     throw new RatehawkCertificationRunnerError("invalid_response");
   }
-  const hotelpage = await request(buildRatehawkSandboxHotelpageRequest({
-    keyId,
-    apiKey,
-    payload: {
-      checkin,
-      checkout,
-      residency: scenario.residency,
-      language: "en",
-      guests: scenario.searchGuests,
-      hid: scenario.hotelId,
-      currency: "USD",
-    },
-  }), { environment: options.environment, fetcher: options.fetcher, timeoutMs: 5_000 });
+  const hotelpage = await searchScenarioRates(
+    scenario, { checkIn: checkin, checkOut: checkout }, options.environment, options.fetcher,
+  );
   const rateHash = firstHash(hotelpage, "book_hash");
   const prebook = await request(buildRatehawkSandboxHotelPrebookRequest({
     keyId,

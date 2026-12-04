@@ -5,6 +5,7 @@ import { isRatehawkCertificationReviewer } from "@/lib/ratehawk/certification-re
 import { getStripe } from "@/lib/stripe";
 import {
   classifyRatehawkCertificationFailure,
+  conradCertificationStay,
   RatehawkCertificationPartialFailure,
   runRatehawkCertificationScenario,
 } from "@/services/hotel-suppliers/ratehawk-certification-runner.server";
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
       scenarioId: parsed.data.scenarioId,
       operationId: paymentIntent.id,
       ...(parsed.data.scenarioId === "multiroom" ? {
-        stayDates: { checkIn: "2027-01-14", checkOut: "2027-01-16" },
+        stayDates: conradCertificationStay,
       } : {}),
       onPartnerOrderId: async (partnerOrderId) => {
         await stripe.paymentIntents.update(paymentIntent.id, {
