@@ -1,0 +1,46 @@
+{
+  "evidence": {
+    "version": "duffel-live-dashboard-state-v1",
+    "checkedAt": "2026-12-04T23:12:30-06:00",
+    "sanitized": true,
+    "secretValuesIncluded": false,
+    "observedReadOnly": true,
+    "workspace": {
+      "mode": "live",
+      "liveTokenCount": 2,
+      "liveTokens": [
+        {
+          "name": "iRatePilot Consumer Production 2026-09-23 Replacement",
+          "maskedSuffix": "hhSF",
+          "scope": "Read and write",
+          "lastUsed": "48d 9h 33m ago"
+        },
+        {
+          "name": "iRatePilot Consumer Production 2026-08-26",
+          "maskedSuffix": "KfGU",
+          "scope": "Read and write",
+          "lastUsed": "100d 10h 41m ago"
+        }
+      ],
+      "liveOrders": 0,
+      "liveBalance": {
+        "currency": "USD",
+        "amount": "0.00",
+        "transactions": 0
+      },
+      "testModeEvidence": {
+        "pastOrdersObserved": 3,
+        "moneyChanged": false
+      }
+    },
+    "authorityBoundary": {
+      "providerTrafficEnabled": false,
+      "bookingEnabled": false,
+      "paymentEnabled": false,
+      "ticketingEnabled": false,
+      "consumerReleaseAuthorized": false
+    },
+    "nextGate": "Duffel commercial/provider approval, settlement or funding terms, and separate consumer Production release authorization.",
+    "disposition": "The live Duffel workspace has credentials but no live orders or balance activity. No token was created, copied, rotated, topped up, searched, booked, paid, or ticketed during this observation."
+  }
+}
