@@ -1,0 +1,32 @@
+{
+  "evidence": {
+    "version": "duffel-service-agreement-notice-v1",
+    "checkedAt": "2026-12-04T23:15:00-06:00",
+    "sanitized": true,
+    "secretValuesIncluded": false,
+    "source": {
+      "sender": "Duffel legal@duffel.com",
+      "subject": "We’ve updated our Services Agreement",
+      "receivedAt": "2026-12-03T08:55:50-06:00",
+      "messageId": "1a23c68f0146c996"
+    },
+    "notice": {
+      "actionRequiredByDuffel": false,
+      "updatedTermsEffectiveImmediately": true,
+      "clarifications": [
+        "Contracting entities depend on customer location.",
+        "Some additional services are available only when offered or enabled for the account.",
+        "Duffel may act as merchant of record for certain rates."
+      ],
+      "legalReviewRequiredForConsumerLaunch": true
+    },
+    "authorityBoundary": {
+      "providerTrafficEnabled": false,
+      "bookingEnabled": false,
+      "paymentEnabled": false,
+      "ticketingEnabled": false,
+      "consumerReleaseAuthorized": false
+    },
+    "disposition": "The notice is recorded for internal legal/compliance review. It is not a provider approval, funding confirmation, sandbox certification, payment authorization, or consumer-release decision. No reply or acceptance was sent."
+  }
+}
