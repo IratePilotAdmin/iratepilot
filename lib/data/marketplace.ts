@@ -15,6 +15,8 @@ import {
   type SearchableRoom,
   type StayCriteria,
 } from "@/lib/marketplace-search";
+import type { RatehawkGuestOccupancy } from "@/lib/ratehawk/guest-search";
+
 export type MarketplaceSource = "database" | "demo" | "ratehawk_sandbox";
 
 type PropertyRow = {
@@ -35,12 +37,13 @@ const fallbackImage = "https://images.unsplash.com/photo-1566073771259-6a8506099
 
 export async function getMarketplaceHotels(
   criteria: MarketplaceSearchCriteria | null = null,
+  ratehawkOccupancy?: RatehawkGuestOccupancy,
 ): Promise<{ hotels: Hotel[]; source: MarketplaceSource }> {
   if (hasStayCriteria(criteria)) {
     const { getRatehawkCertificationHotels } = await import(
       "@/services/hotel-suppliers/ratehawk-certification-search.server"
     );
-    const certificationHotels = await getRatehawkCertificationHotels(criteria);
+    const certificationHotels = await getRatehawkCertificationHotels(criteria, { occupancy: ratehawkOccupancy });
     if (certificationHotels !== null) {
       return { hotels: certificationHotels, source: "ratehawk_sandbox" };
     }

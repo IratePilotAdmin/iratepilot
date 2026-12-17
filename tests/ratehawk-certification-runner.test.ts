@@ -136,7 +136,7 @@ describe("RateHawk certification runner", () => {
   });
 
   it("retries documented transient cancellation synchronization errors", async () => {
-    const sleep = vi.fn(async () => {});
+    const sleep = vi.fn(async (_milliseconds: number) => { void _milliseconds; });
     const fetcher = createFetcher("ok", {
       cancellationErrors: ["order_not_found", "lock"],
     });
@@ -149,7 +149,7 @@ describe("RateHawk certification runner", () => {
       sleep,
     })).resolves.toMatchObject({ finalStatus: "confirmed", cancelled: true });
 
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls).toEqual([[30_000], [3_000], [3_000]]);
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/order/cancel/")))
       .toHaveLength(3);
   });
@@ -162,6 +162,7 @@ describe("RateHawk certification runner", () => {
       scenarioId: "children",
       fetcher,
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     });
 
     expect(result).toMatchObject({
@@ -205,6 +206,7 @@ describe("RateHawk certification runner", () => {
       operationId: "pi_test_retry_safe",
       fetcher: firstFetcher,
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     });
     const second = await runRatehawkCertificationScenario({
       environment,
@@ -212,10 +214,50 @@ describe("RateHawk certification runner", () => {
       operationId: "pi_test_retry_safe",
       fetcher: secondFetcher,
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     });
 
     expect(first.partnerOrderId).toBe(second.partnerOrderId);
     expect(first.partnerOrderId).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it("books the guest’s prebooked rate and preserves the named guests in both rooms", async () => {
+    const fetcher = createFetcher("ok", { finishStatus: 503 });
+    const adult = { firstName: "Test", lastName: "Adult" };
+    const child = { firstName: "Test", lastName: "Child", isChild: true };
+    const rooms = [
+      { guests: [adult, adult, { ...child, age: 0 }] },
+      { guests: [adult, adult, { ...child, age: 17 }] },
+    ];
+    await expect(runRatehawkCertificationScenario({
+      environment, scenarioId: "multiroom", operationId: "pi_test_guest_review", fetcher,
+      guestBooking: { prebookHash: "p-guest-selected", userIp: "203.0.113.10", amountCents: 10_000, rooms },
+    })).resolves.toMatchObject({ finalStatus: "confirmed", cancelled: false });
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      "/api/b2b/v3/hotel/order/booking/form/",
+      "/api/b2b/v3/hotel/order/booking/finish/",
+      "/api/b2b/v3/hotel/order/booking/finish/status/",
+    ]);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ book_hash: "p-guest-selected" });
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body)).rooms).toEqual([
+      { guests: [
+        { first_name: "Test", last_name: "Adult" }, { first_name: "Test", last_name: "Adult" },
+        { first_name: "Test", last_name: "Child", is_child: true, age: 0 },
+      ] },
+      { guests: [
+        { first_name: "Test", last_name: "Adult" }, { first_name: "Test", last_name: "Adult" },
+        { first_name: "Test", last_name: "Child", is_child: true, age: 17 },
+      ] },
+    ]);
+  });
+
+  it("does not submit Booking Finish if the supplier deposit differs from the accepted guest price", async () => {
+    const fetcher = createFetcher("ok");
+    await expect(runRatehawkCertificationScenario({
+      environment, scenarioId: "multiroom", operationId: "pi_test_changed", fetcher,
+      guestBooking: { prebookHash: "p-guest-selected", userIp: "203.0.113.10", amountCents: 10_100, rooms: [] },
+    })).rejects.toMatchObject({ code: "invalid_response" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("records and cancels an allocated order when a later supplier step fails", async () => {
@@ -235,6 +277,7 @@ describe("RateHawk certification runner", () => {
       onPartnerOrderId: allocated,
       fetcher,
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     })).rejects.toMatchObject({
       name: "RatehawkCertificationPartialFailure",
       cancelled: true,
@@ -253,6 +296,7 @@ describe("RateHawk certification runner", () => {
       scenarioId: "unknown_soldout",
       fetcher,
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     });
 
     expect(result).toMatchObject({
@@ -266,16 +310,17 @@ describe("RateHawk certification runner", () => {
     expect(fetcher.mock.calls.some(([url]) => String(url).endsWith("/order/cancel/"))).toBe(false);
   });
 
-  it("polls documented unknown scenarios after Booking Finish returns HTTP 5xx", async () => {
+  it.each(["unknown_success", "citizenship"] as const)("polls %s after Booking Finish returns HTTP 5xx", async (scenarioId) => {
     const fetcher = createFetcher("ok", { finishStatus: 503 });
 
     await expect(runRatehawkCertificationScenario({
       environment,
-      scenarioId: "unknown_success",
+      scenarioId,
       fetcher,
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     })).resolves.toMatchObject({
-      scenario: "unknown_success",
+      scenario: scenarioId,
       finalStatus: "confirmed",
       cancelled: true,
     });
@@ -292,6 +337,7 @@ describe("RateHawk certification runner", () => {
       scenarioId: "price_change",
       fetcher: createFetcher("ok", { priceChanged: false }),
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     })).rejects.toMatchObject({ code: "unexpected_outcome" });
 
     await expect(runRatehawkCertificationScenario({
@@ -299,6 +345,7 @@ describe("RateHawk certification runner", () => {
       scenarioId: "price_change",
       fetcher: createFetcher("ok", { priceChanged: true }),
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     })).resolves.toMatchObject({ finalStatus: "confirmed", cancelled: true });
   });
 
@@ -308,6 +355,7 @@ describe("RateHawk certification runner", () => {
       scenarioId: "unknown_book_limit",
       fetcher: createFetcher("error", { finalError: "soldout" }),
       now: new Date("2026-10-27T12:00:00.000Z"),
+      sleep: async () => {},
     })).rejects.toMatchObject({ code: "unexpected_outcome" });
   });
 
@@ -340,11 +388,11 @@ describe("RateHawk certification runner", () => {
       },
     })).rejects.toMatchObject({
       code: "unexpected_outcome",
-      outcome: { status: "timed_out", attempts: 34 },
+      outcome: { status: "timed_out", attempts: 28 },
     });
 
-    expect(currentTime).toBe(265_000);
+    expect(currentTime).toBe(235_000);
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/booking/finish/status/")))
-      .toHaveLength(34);
+      .toHaveLength(28);
   });
 });

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Hotel } from "@/data/hotels";
 import type { MarketplaceStayCriteria } from "@/lib/marketplace-search";
+import type { RatehawkGuestOccupancy } from "@/lib/ratehawk/guest-search";
 import { buildRatehawkSandboxHotelSearchRequest } from "./inventory-sandbox-request.server";
 import {
   executeInventorySandboxRequest,
@@ -154,6 +155,7 @@ export async function getRatehawkCertificationHotels(
     environment?: Environment;
     fetcher?: InventorySandboxFetch;
     logger?: CertificationSearchLogger;
+    occupancy?: RatehawkGuestOccupancy;
   } = {},
 ): Promise<Hotel[] | null> {
   const environment = options.environment ?? process.env;
@@ -164,7 +166,7 @@ export async function getRatehawkCertificationHotels(
     || !isWithinRatehawkSearchHorizon(criteria.checkIn)
   ) return null;
   const adults = criteria.guests - criteria.childAges.length;
-  if (criteria.guests > 10 || adults > 6 || criteria.childAges.length > 4) return null;
+  if (!options.occupancy && (criteria.guests > 10 || adults > 6 || criteria.childAges.length > 4)) return null;
   const keyId = environment.HOTEL_INVENTORY_RATEHAWK_KEY_ID?.trim();
   const apiKey = environment.HOTEL_INVENTORY_RATEHAWK_API_KEY?.trim();
   if (!keyId || !apiKey) return null;
@@ -174,9 +176,9 @@ export async function getRatehawkCertificationHotels(
     payload: {
       checkin: criteria.checkIn,
       checkout: criteria.checkOut,
-      residency: "us",
+      residency: options.occupancy?.residency ?? "us",
       language: "en",
-      guests: [{ adults, children: criteria.childAges }],
+      guests: options.occupancy?.rooms ?? [{ adults, children: criteria.childAges }],
       hids: [...certificationHotels.keys()].map(Number),
       currency: "USD",
       timeout: 8,
@@ -208,4 +210,8 @@ export async function getRatehawkCertificationHotels(
     (options.logger ?? console.warn)(diagnostic);
     return [];
   }
+}
+
+export function getRatehawkTestHotel(hotelId: number) {
+  return certificationHotels.get(String(hotelId));
 }

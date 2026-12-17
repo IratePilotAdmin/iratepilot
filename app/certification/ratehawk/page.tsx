@@ -28,10 +28,13 @@ export default async function RatehawkCertificationReviewPage() {
   if (!isRatehawkCertificationReviewer(user.email)) notFound();
   const search = new URLSearchParams({
     destination: "Los Angeles",
-    checkIn: dateOnly(30),
-    checkOut: dateOnly(32),
-    guests: "2",
-    childAges: "",
+    ratehawk: "1",
+    citizenship: "uz",
+    rooms: JSON.stringify([{ adults: 2, children: [0] }, { adults: 2, children: [17] }]),
+    checkIn: dateOnly(42),
+    checkOut: dateOnly(44),
+    guests: "6",
+    childAges: "0,17",
   });
 
   return <>
