@@ -58,7 +58,9 @@ export function HotelCard({ hotel, variant = "list", rank, source = "demo", hote
             <div className="text-xs text-slate-500">{source === "ratehawk_sandbox" ? "average sandbox nightly rate" : source === "database" ? "per night" : "illustrative nightly rate"}</div>
             <div className="mt-3 flex items-center gap-1 text-xs font-bold text-violet-700"><Sparkles className="h-3.5 w-3.5" /> {source === "database" ? "Member value available" : "Sample member value"}</div>
             {source === "ratehawk_sandbox"
-              ? <span className="btn-secondary mt-4 w-full cursor-not-allowed" aria-disabled="true">Certification preview</span>
+              ? hotelHref
+                ? <Link href={hotelHref} prefetch={false} className="btn-primary mt-4 w-full">View rates</Link>
+                : <span className="btn-secondary mt-4 w-full cursor-not-allowed" aria-disabled="true">Certification preview</span>
               : <Link href={href} className="btn-primary mt-4 w-full">{source === "database" ? "View rooms" : "Preview rooms"}</Link>}
           </div>
         </div>

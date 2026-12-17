@@ -51,6 +51,13 @@ type Scenario = {
   orderSuffix?: "unknown_success" | "unknown_soldout" | "unknown_book_limit";
 };
 
+type GuestBooking = {
+  prebookHash: string;
+  rooms: Scenario["rooms"];
+  userIp: string;
+  amountCents: number;
+};
+
 export type RatehawkCertificationScenarioResult = {
   scenario: RatehawkCertificationScenarioId;
   partnerOrderId: string;
@@ -403,10 +410,11 @@ async function request(
 }
 
 // The route has a 300-second ceiling. Keep ten seconds outside this workflow,
-// then reserve another twenty-five seconds for the status request made at the
-// polling deadline, sandbox cancellation, and response serialization.
+// then reserve time for the final status request, the supplier’s cancellation
+// waiting period, cancellation retries, and response serialization.
 const certificationExecutionBudgetMs = 290_000;
-const certificationPostPollingReserveMs = 25_000;
+const minimumConfirmedCancellationDelayMs = 30_000;
+const certificationPostPollingReserveMs = 25_000 + minimumConfirmedCancellationDelayMs;
 const certificationStatusPollingTimeoutMs = 180_000;
 const minimumStatusPollingTimeoutMs = 1_000;
 const cancellationRetryIntervalMs = 3_000;
@@ -418,6 +426,7 @@ export async function runRatehawkCertificationScenario(options: {
   scenarioId: RatehawkCertificationScenarioId;
   operationId?: string;
   onPartnerOrderId?: (partnerOrderId: string) => Promise<void>;
+  guestBooking?: GuestBooking;
   fetcher?: InventorySandboxFetch;
   now?: Date;
   executionNow?: () => number;
@@ -439,7 +448,8 @@ export async function runRatehawkCertificationScenario(options: {
   }
   const checkin = dateOnly(addDays(now, 30));
   const checkout = dateOnly(addDays(now, 32));
-  const hotelpage = await request(buildRatehawkSandboxHotelpageRequest({
+  const guest = options.guestBooking;
+  const hotelpage = guest ? null : await request(buildRatehawkSandboxHotelpageRequest({
     keyId,
     apiKey,
     payload: {
@@ -452,18 +462,20 @@ export async function runRatehawkCertificationScenario(options: {
       currency: "USD",
     },
   }), { environment: options.environment, fetcher: options.fetcher, timeoutMs: 5_000 });
-  const rateHash = firstHash(hotelpage, "book_hash");
-  const prebook = await request(buildRatehawkSandboxHotelPrebookRequest({
+  const prebook = guest ? null : await request(buildRatehawkSandboxHotelPrebookRequest({
     keyId,
     apiKey,
-    rateHash,
+    rateHash: firstHash(hotelpage, "book_hash"),
     priceIncreasePercent: scenario.priceIncreasePercent,
   }), { environment: options.environment, fetcher: options.fetcher, timeoutMs: 60_000 });
-  const bookHash = firstHash(prebook, "book_hash");
+  const bookHash = guest?.prebookHash ?? firstHash(prebook, "book_hash");
 
-  let acceptedPayment: ReturnType<typeof paymentType> | null = null;
+  const formPayment: { value: ReturnType<typeof paymentType> | null } = { value: null };
   let partnerOrderAttempt = 0;
   const bookingForm = await createRatehawkBookingFormWithRetry({
+    // A guest payment maps to one order ID. An uncertain retry is reconciled
+    // through status instead of allocating another supplier order.
+    maximumAttempts: guest ? 1 : 10,
     createPartnerOrderId: () => {
       partnerOrderAttempt += 1;
       return partnerOrderId(scenario, options.operationId, partnerOrderAttempt);
@@ -475,12 +487,13 @@ export async function runRatehawkCertificationScenario(options: {
         apiKey,
         partnerOrderId: currentPartnerOrderId,
         bookHash,
-        userIp: "203.0.113.10",
+        userIp: guest?.userIp ?? "203.0.113.10",
       }), { environment: options.environment, fetcher: options.fetcher, timeoutMs: 5_000 });
-      if (objectValue(response ?? undefined)?.status === "ok") acceptedPayment = paymentType(response);
+      if (objectValue(response ?? undefined)?.status === "ok") formPayment.value = paymentType(response);
       return response;
     },
   });
+  const acceptedPayment = formPayment.value;
   if (bookingForm.status !== "accepted" || !acceptedPayment) {
     throw new RatehawkCertificationRunnerError("booking_form_failed");
   }
@@ -520,6 +533,11 @@ export async function runRatehawkCertificationScenario(options: {
   let completedCancellation: ReturnType<typeof parseRatehawkCancellationResponse> | null = null;
   try {
     await options.onPartnerOrderId?.(acceptedPartnerOrderId);
+    if (guest && (acceptedPayment.type !== "deposit" || acceptedPayment.currencyCode !== "USD"
+      || !/^\d+(?:\.\d{1,2})?$/.test(acceptedPayment.amount)
+      || Math.round(Number(acceptedPayment.amount) * 100) !== guest.amountCents)) {
+      throw new RatehawkCertificationRunnerError("invalid_response");
+    }
     try {
       await request(buildRatehawkSandboxBookingFinishRequest({
         keyId,
@@ -532,21 +550,18 @@ export async function runRatehawkCertificationScenario(options: {
           email: "certification@iratepilot.com",
           phone: "+15555550100",
         },
-        rooms: scenario.rooms,
+        rooms: guest?.rooms ?? scenario.rooms,
         paymentType: acceptedPayment,
       }), { environment: options.environment, fetcher: options.fetcher, timeoutMs: 5_000 });
     } catch (error) {
-      // ETG's documented unknown_* sandbox cases deliberately return HTTP 500
-      // from Booking Finish before the status endpoint resolves the final result.
-      // Continue only for those explicit certification suffixes; every other
-      // supplier error remains fail-closed.
-      const expectedUnknownFinish = scenario.orderSuffix !== undefined
-        && error instanceof InventorySupplierResponseError
+      // Booking Finish may have succeeded despite a 5xx. Poll the existing
+      // order for the authoritative result instead of resubmitting Finish.
+      const finishMayBeProcessing = error instanceof InventorySupplierResponseError
         && error.code === "supplier_error"
         && typeof error.status === "number"
         && error.status >= 500
         && error.status < 600;
-      if (!expectedUnknownFinish) throw error;
+      if (!finishMayBeProcessing) throw error;
     }
 
     const elapsedBeforePollingMs = Math.max(0, executionNow() - executionStartedAt);
@@ -570,8 +585,11 @@ export async function runRatehawkCertificationScenario(options: {
       sleep,
     });
 
-    completedCancellation = final.status === "confirmed" ? await cancelAllocatedOrder() : null;
-    assertExpectedOutcome(scenario, final, prebook);
+    if (final.status === "confirmed" && !guest) {
+      await sleep(minimumConfirmedCancellationDelayMs);
+      completedCancellation = await cancelAllocatedOrder();
+    }
+    if (!guest) assertExpectedOutcome(scenario, final, prebook);
 
     return {
       scenario: scenario.id,
@@ -586,7 +604,7 @@ export async function runRatehawkCertificationScenario(options: {
     };
   } catch (error) {
     let cancelled = completedCancellation?.cancelled === true;
-    if (!cancelled) {
+    if (!cancelled && !guest) {
       try {
         cancelled = (await cancelAllocatedOrder())?.cancelled === true;
       } catch {
