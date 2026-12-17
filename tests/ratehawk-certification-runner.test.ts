@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  checkConradCertificationRate,
+  getRatehawkRecordingDetails,
   classifyRatehawkCertificationFailure,
   RatehawkCertificationRunnerError,
   runRatehawkCertificationScenario,
@@ -16,6 +18,7 @@ const environment = {
   HOTEL_INVENTORY_RATEHAWK_KEY_ID: "partner-id",
   HOTEL_INVENTORY_RATEHAWK_API_KEY: "ratehawk-api-key",
 };
+const requestedConradRate = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
 
 function jsonResponse(value: unknown) {
   return new Response(JSON.stringify(value), {
@@ -24,11 +27,73 @@ function jsonResponse(value: unknown) {
   });
 }
 
+it("loads reviewer rates and matches room content without returning booking credentials", async () => {
+  const fetcher = vi.fn<import("../services/hotel-suppliers/inventory-sandbox-transport.server").InventorySandboxFetch>()
+    .mockResolvedValueOnce(jsonResponse({ status: "ok", data: { hotels: [{
+      hid: 10004834, id: "conrad_los_angeles", rates: [{
+        room_name: requestedConradRate, book_hash: "supplier-hash",
+        daily_prices: ["100.00", "100.00"], meal: "nomeal",
+        rg_ext: { class: 5, bedding: 3 }, amenities_data: ["non-smoking", "balcony"],
+        payment_options: { payment_types: [{ type: "deposit", amount: "200.00", currency_code: "USD",
+          tax_data: { taxes: [{ amount: "20.00" }] }, cancellation_penalties: { policies: [] },
+        }] },
+      }],
+    }] } }))
+    .mockResolvedValueOnce(jsonResponse({ status: "ok", data: {
+      hid: 10004834, name: "Conrad Los Angeles",
+      metapolicy_struct: { pets: [] }, metapolicy_extra_info: "Front desk is open 24 hours.",
+      room_groups: [{ name: "Junior Suite", rg_ext: { bedding: 3, class: 5 }, room_amenities: ["smoking"],
+        images_ext: [{ url: "https://cdn.worldota.net/t/{size}/room.jpg" }],
+      }],
+    } }));
+  const details = await getRatehawkRecordingDetails("multiroom", environment, fetcher);
+  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+    id: "conrad_los_angeles", language: "en",
+  });
+  expect(String(fetcher.mock.calls[1]?.[0])).toBe("https://api-sandbox.ratehawk.com/api/b2b/v3/hotel/info/");
+  expect(details).toMatchObject({
+    hotelContent: { metapolicy: { pets: [] }, metapolicyExtra: "Front desk is open 24 hours." },
+    rates: [{
+      requestedConradSuite: true,
+      images: ["https://cdn.worldota.net/t/1024x768/room.jpg"],
+      amenities: ["non-smoking", "balcony"],
+      paymentOptions: [{ taxData: { taxes: [{ amount: "20.00" }] }, cancellation: { policies: [] } }],
+    }],
+  });
+  expect(JSON.stringify(details)).not.toContain("supplier-hash");
+});
+
+it("checks only the exact bookable Conrad rate for the reviewer dates and occupancy", async () => {
+  const requestedName = "Junior Suite (smoking, bed type is subject to availability (child meal not included))";
+  const rates = [
+    { room_name: "Junior Suite (non-smoking)", book_hash: "other-rate-hash" },
+    { room_name: requestedName },
+  ];
+  const fetcher = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+    jsonResponse({ status: "ok", data: { hotels: [{ rates }] } }),
+  );
+  expect(await checkConradCertificationRate(environment, fetcher)).toMatchObject({
+    exactRateAvailable: false,
+    rateCount: 2,
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(String(fetcher.mock.calls[0]?.[0])).toBe("https://api-sandbox.ratehawk.com/api/b2b/v3/search/hp/");
+  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+    checkin: "2027-01-14", checkout: "2027-01-16", hid: 10004834, residency: "uz",
+    guests: [{ adults: 2, children: [0] }, { adults: 2, children: [17] }],
+  });
+  rates[1] = { room_name: requestedName, book_hash: "exact-rate-hash" };
+  const result = await checkConradCertificationRate(environment, fetcher);
+  expect(result.exactRateAvailable).toBe(true);
+  expect(JSON.stringify(result)).not.toContain("exact-rate-hash");
+});
+
 function createFetcher(finalStatus: "ok" | "error", options?: {
   finalError?: string;
   priceChanged?: boolean;
   cancellationErrors?: string[];
   finishStatus?: number;
+  conradRate?: "available" | "changed-at-prebook";
 }) {
   let partnerOrderId = "";
   const cancellationErrors = [...(options?.cancellationErrors ?? [])];
@@ -38,7 +103,10 @@ function createFetcher(finalStatus: "ok" | "error", options?: {
     if (url.endsWith("/search/hp/")) {
       return jsonResponse({
         status: "ok",
-        data: { hotels: [{ rates: [{ book_hash: "search-rate-hash" }] }] },
+        data: { hotels: [{ rates: [
+          { book_hash: "search-rate-hash", room_name: "Deluxe sandbox room" },
+          ...(options?.conradRate ? [{ book_hash: "junior-search-hash", room_name: requestedConradRate }] : []),
+        ] }] },
       });
     }
     if (url.endsWith("/hotel/prebook/")) {
@@ -46,7 +114,22 @@ function createFetcher(finalStatus: "ok" | "error", options?: {
         status: "ok",
         data: {
           changes: { price_changed: options?.priceChanged ?? false },
-          hotels: [{ rates: [{ book_hash: "booking-rate-hash" }] }],
+          hotels: [{ rates: [{
+            book_hash: "booking-rate-hash",
+            room_name: options?.conradRate === "available" ? requestedConradRate : "Deluxe sandbox room",
+            meal: "breakfast",
+            daily_prices: ["100.00", "105.00"],
+            payment_options: { payment_types: [{
+              type: "deposit",
+              amount: "205.00",
+              currency_code: "USD",
+              cancellation_penalties: {
+                free_cancellation_before: "2026-11-25T18:00:00Z",
+                policies: [{ start_at: null, end_at: null, amount_charge: "0.00" }],
+              },
+              tax_data: { taxes: [{ name: "city_tax", amount: "10.00", currency_code: "USD" }] },
+            }] },
+          }] }],
         },
       });
     }
@@ -175,6 +258,22 @@ describe("RateHawk certification runner", () => {
       statusAttempts: 1,
     });
     expect(result.partnerOrderId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(result.evidence).toMatchObject({
+      propertyName: "Conrad Los Angeles",
+      rate: {
+        roomName: "Deluxe sandbox room",
+        meal: "breakfast",
+        dailyPrices: ["100.00", "105.00"],
+        paymentType: "deposit",
+        paymentAmount: "205.00",
+        paymentCurrency: "USD",
+        cancellationPolicyCount: 1,
+        taxCount: 1,
+      },
+    });
+    expect(result.evidence?.steps).toHaveLength(6);
+    expect(JSON.stringify(result.evidence)).not.toContain("ratehawk-api-key");
+    expect(JSON.stringify(result.evidence)).not.toContain("booking-rate-hash");
     expect(fetcher).toHaveBeenCalledTimes(6);
 
     const hotelpage = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));

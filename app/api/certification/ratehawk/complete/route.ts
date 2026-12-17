@@ -5,7 +5,9 @@ import { isRatehawkCertificationReviewer } from "@/lib/ratehawk/certification-re
 import { getStripe } from "@/lib/stripe";
 import {
   classifyRatehawkCertificationFailure,
+  conradCertificationStay,
   RatehawkCertificationPartialFailure,
+  RatehawkCertificationRunnerError,
   runRatehawkCertificationScenario,
 } from "@/services/hotel-suppliers/ratehawk-certification-runner.server";
 
@@ -14,6 +16,7 @@ export const maxDuration = 300;
 const requestSchema = z.object({
   paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9_]+$/).max(255),
   confirmation: z.literal("RUN RATEHAWK SANDBOX BOOKING"),
+  scenarioId: z.enum(["multiroom", "price_change"]),
 });
 
 export async function POST(request: Request) {
@@ -41,10 +44,18 @@ export async function POST(request: Request) {
     return NextResponse.json({
       data: {
         paymentIntentId: paymentIntent.id,
+        scenario: paymentIntent.metadata.ratehawkScenario ?? parsed.data.scenarioId,
+        hotelId: Number(paymentIntent.metadata.ratehawkHotelId || (parsed.data.scenarioId === "multiroom" ? 10004834 : 8819557)),
+        checkIn: paymentIntent.metadata.ratehawkCheckIn ?? "",
+        checkOut: paymentIntent.metadata.ratehawkCheckOut ?? "",
+        residency: paymentIntent.metadata.ratehawkResidency ?? (parsed.data.scenarioId === "multiroom" ? "uz" : "us"),
+        roomCount: Number(paymentIntent.metadata.ratehawkRoomCount || (parsed.data.scenarioId === "multiroom" ? 2 : 1)),
+        priceChanged: paymentIntent.metadata.ratehawkPriceChanged === "true",
         partnerOrderId: paymentIntent.metadata.ratehawkOrderId,
         finalStatus: "confirmed",
         cancelled: true,
         refunded: paymentIntent.metadata.testPaymentRefunded === "true",
+        evidence: null,
       },
       duplicate: true,
       message: "The completed certification result was returned. No duplicate booking was created.",
@@ -54,8 +65,12 @@ export async function POST(request: Request) {
   try {
     const result = await runRatehawkCertificationScenario({
       environment: process.env,
-      scenarioId: "citizenship",
+      scenarioId: parsed.data.scenarioId,
       operationId: paymentIntent.id,
+      ...(parsed.data.scenarioId === "multiroom" ? {
+        stayDates: conradCertificationStay,
+        requireConradJuniorSuite: true,
+      } : {}),
       onPartnerOrderId: async (partnerOrderId) => {
         await stripe.paymentIntents.update(paymentIntent.id, {
           metadata: {
@@ -88,23 +103,43 @@ export async function POST(request: Request) {
         ratehawkCancelled: "true",
         ratehawkWorkflowState: "completed",
         testPaymentRefunded: String(refunded),
+        ratehawkScenario: result.scenario,
+        ratehawkHotelId: String(result.hotelId),
+        ratehawkCheckIn: result.checkIn,
+        ratehawkCheckOut: result.checkOut,
+        ratehawkResidency: result.residency,
+        ratehawkRoomCount: String(result.roomCount),
+        ratehawkPriceChanged: String(result.priceChanged),
       },
     });
 
     return NextResponse.json({
       data: {
         paymentIntentId: paymentIntent.id,
+        scenario: result.scenario,
+        hotelId: result.hotelId,
+        checkIn: result.checkIn,
+        checkOut: result.checkOut,
+        residency: result.residency,
+        roomCount: result.roomCount,
+        priceChanged: result.priceChanged,
         partnerOrderId: result.partnerOrderId,
         finalStatus: result.finalStatus,
         cancelled: result.cancelled,
         cancellationAmount: result.cancellationAmount,
         cancellationCurrency: result.cancellationCurrency,
         refunded,
+        evidence: result.evidence,
       },
       message: "The RateHawk sandbox booking was confirmed and cancelled, and the Stripe test payment was refunded.",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("RateHawk certification reviewer workflow failed", classifyRatehawkCertificationFailure(error));
+    if (error instanceof RatehawkCertificationRunnerError && error.code === "conrad_rate_unavailable") {
+      return NextResponse.json({
+        error: "RateHawk did not confirm the requested Conrad Junior Suite. No supplier order was created. You can retry with this test payment.",
+      }, { status: 409 });
+    }
     if (error instanceof RatehawkCertificationPartialFailure) {
       let refunded = false;
       try {
