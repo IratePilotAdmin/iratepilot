@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const transport = vi.hoisted(() => vi.fn());
+const cacheState = vi.hoisted(() => ({ refreshNext: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({
   unstable_cache: (load: (...args: unknown[]) => Promise<unknown>) => {
     const values = new Map<string, unknown>();
     return async (...args: unknown[]) => {
       const key = JSON.stringify(args);
+      if (values.has(key) && cacheState.refreshNext) {
+        cacheState.refreshNext = false;
+        const stale = values.get(key);
+        void load(...args).then((value) => values.set(key, value));
+        return stale;
+      }
       if (values.has(key)) return values.get(key);
       const value = await load(...args);
       values.set(key, value);
@@ -32,6 +39,7 @@ const prebookResponse = {
 
 beforeEach(() => {
   transport.mockReset();
+  cacheState.refreshNext = false;
   vi.stubEnv("VERCEL_ENV", "preview");
   vi.stubEnv("RATEHAWK_CERTIFICATION_REVIEW_EMAILS", "test@example.com");
   vi.stubEnv("ENABLE_RATEHAWK_CERTIFICATION_REVIEW", "true");
@@ -73,5 +81,29 @@ describe("RateHawk guest supplier request reuse", () => {
     expect(transport).toHaveBeenCalledTimes(1);
     vi.setSystemTime(first.expiresAt);
     await expect(prebook()).rejects.toThrow("expired");
+  });
+
+  it("waits for the hotel-page refresh when Next returns a stale result after expiration", async () => {
+    vi.useFakeTimers();
+    const started = new Date("2026-12-25T20:00:00Z");
+    vi.setSystemTime(started);
+    transport.mockResolvedValueOnce(hotelResponse);
+    const open = () => loadRatehawkGuestRates(10004834, stay, occupancy, "hotelpage-refresh-reviewer");
+    const first = await open();
+
+    vi.setSystemTime(started.getTime() + 15 * 60_000);
+    cacheState.refreshNext = true;
+    transport.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return hotelResponse;
+    });
+    const firstReopen = open();
+    const secondReopen = open();
+    await vi.advanceTimersByTimeAsync(150);
+    const [refreshed, sameRefresh] = await Promise.all([firstReopen, secondReopen]);
+    expect(refreshed?.lookupId).toBeTruthy();
+    expect(refreshed?.lookupId).not.toBe(first?.lookupId);
+    expect(sameRefresh?.lookupId).toBe(refreshed?.lookupId);
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 });
