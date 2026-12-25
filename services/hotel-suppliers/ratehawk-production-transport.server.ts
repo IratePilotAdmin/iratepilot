@@ -24,6 +24,8 @@ export class RatehawkProductionTransportError extends Error {
 }
 
 const productionSearchUrl = "https://api.ratehawk.com/api/b2b/v3/search/serp/hotels/";
+const productionContentOrigin = "https://api.ratehawk.com/api/content/v1/";
+type ContentEndpoint = "hotel_ids_by_filter" | "hotel_content_by_ids";
 const maximumRequestBodyBytes = 1_000_000;
 const maximumResponseBodyBytes = 5_000_000;
 const unsafeHeaderValuePattern = /[\u0000-\u001f\u007f]/;
@@ -34,7 +36,7 @@ function configured(value: string | undefined, minimumLength: number) {
     && !/^(?:changeme|example|placeholder|todo|unknown)$/i.test(normalized);
 }
 
-function requireProductionGate(environment: Record<string, string | undefined>) {
+export function requireRatehawkProductionCredentials(environment: Record<string, string | undefined>) {
   if (environment.HOTEL_INVENTORY_RATEHAWK_CERTIFICATION_APPROVED?.trim().toLowerCase() !== "true") {
     throw new RatehawkProductionTransportError("certification_not_approved");
   }
@@ -46,9 +48,10 @@ function requireProductionGate(environment: Record<string, string | undefined>) 
     || (keyId === sandboxKeyId && apiKey === sandboxApiKey)) {
     throw new RatehawkProductionTransportError("credentials_not_ready");
   }
+  return { keyId, apiKey };
 }
 
-function validateRequest(request: InventorySandboxRequest) {
+function validateRequest(request: InventorySandboxRequest, expectedUrl: string) {
   let url: URL;
   try {
     url = new URL(request.url);
@@ -56,7 +59,7 @@ function validateRequest(request: InventorySandboxRequest) {
     throw new RatehawkProductionTransportError("invalid_request");
   }
   if (request.supplierId !== "ratehawk" || request.method !== "POST"
-    || url.href !== productionSearchUrl || url.username || url.password || url.hash
+    || url.href !== expectedUrl || url.username || url.password || url.hash
     || !request.headers.Authorization?.startsWith("Basic ")
     || !request.body || Buffer.byteLength(request.body, "utf8") > maximumRequestBodyBytes
     || Object.values(request.headers).some((value) => !value
@@ -84,16 +87,34 @@ async function readBoundedBody(response: Response) {
   return body + decoder.decode();
 }
 
-export async function executeRatehawkProductionSmokeRequest(
+type ProductionRequestOptions = {
+  environment: Record<string, string | undefined>;
+  timeoutMs?: number;
+  fetcher?: InventorySandboxFetch;
+};
+
+export function executeRatehawkProductionSmokeRequest(
   request: InventorySandboxRequest,
-  options: {
-    environment: Record<string, string | undefined>;
-    timeoutMs?: number;
-    fetcher?: InventorySandboxFetch;
-  },
+  options: ProductionRequestOptions,
 ): Promise<InventoryJsonValue> {
-  requireProductionGate(options.environment);
-  validateRequest(request);
+  return executeRatehawkProductionRequest(request, options, productionSearchUrl);
+}
+
+export function executeRatehawkProductionContentRequest(
+  endpoint: ContentEndpoint,
+  request: InventorySandboxRequest,
+  options: ProductionRequestOptions,
+): Promise<InventoryJsonValue> {
+  return executeRatehawkProductionRequest(request, options, productionContentOrigin + endpoint + "/");
+}
+
+async function executeRatehawkProductionRequest(
+  request: InventorySandboxRequest,
+  options: ProductionRequestOptions,
+  expectedUrl: string,
+): Promise<InventoryJsonValue> {
+  requireRatehawkProductionCredentials(options.environment);
+  validateRequest(request, expectedUrl);
   const timeoutMs = options.timeoutMs ?? 10_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30_000) {
     throw new RatehawkProductionTransportError("invalid_timeout");
