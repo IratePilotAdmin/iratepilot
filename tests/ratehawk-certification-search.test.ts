@@ -6,10 +6,13 @@ describe("RateHawk certification marketplace search", () => {
     vi.doMock("server-only", () => ({}));
   });
 
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 42);
+  const end = new Date(start.getTime() + 2 * 86_400_000);
   const criteria = {
     destination: "Los Angeles",
-    checkIn: "2026-12-10",
-    checkOut: "2026-12-12",
+    checkIn: start.toISOString().slice(0, 10),
+    checkOut: end.toISOString().slice(0, 10),
     guests: 3,
     childAges: [8],
   };
@@ -66,8 +69,8 @@ describe("RateHawk certification marketplace search", () => {
     );
     const init = fetcher.mock.calls[0][1] as RequestInit;
     expect(JSON.parse(String(init.body))).toMatchObject({
-      checkin: "2026-12-10",
-      checkout: "2026-12-12",
+      checkin: criteria.checkIn,
+      checkout: criteria.checkOut,
       guests: [{ adults: 2, children: [8] }],
       hids: [10004834, 8819557],
     });
@@ -103,6 +106,24 @@ describe("RateHawk certification marketplace search", () => {
       certificationHotelCount: 0,
       mappedHotelCount: 0,
     }));
+  });
+
+  it("passes both guest rooms and Uzbekistan citizenship to the hotel search", async () => {
+    const { getRatehawkCertificationHotels } = await import(
+      "../services/hotel-suppliers/ratehawk-certification-search.server"
+    );
+    const fetcher = vi.fn(async (_url: URL | RequestInfo, _init?: RequestInit) => {
+      void _url;
+      void _init;
+      return new Response(JSON.stringify({ status: "ok", data: { hotels: [] } }), {
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const rooms = [{ adults: 2, children: [0] }, { adults: 2, children: [17] }];
+    await getRatehawkCertificationHotels({ ...criteria, guests: 6, childAges: [0, 17] }, {
+      environment, fetcher, logger: vi.fn(), occupancy: { residency: "uz", rooms },
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({ residency: "uz", guests: rooms });
   });
 
   it("distinguishes certification hotels returned without usable rates", async () => {

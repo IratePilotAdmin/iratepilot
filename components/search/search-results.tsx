@@ -17,6 +17,7 @@ type SearchResultsProps = {
   source: MarketplaceSource;
   availabilitySearch: boolean;
   hotelHrefs: Record<string, string>;
+  ratehawkGuestReview?: boolean;
 };
 
 export function SearchResults({
@@ -24,6 +25,7 @@ export function SearchResults({
   source,
   availabilitySearch,
   hotelHrefs,
+  ratehawkGuestReview = false,
 }: SearchResultsProps) {
   const highestPrice = useMemo(
     () => Math.max(100, Math.ceil(Math.max(...hotels.map((hotel) => hotel.price), 0) / 50) * 50),
@@ -69,7 +71,7 @@ export function SearchResults({
           </strong>
           <span className="ml-2 text-sm text-slate-500">
             {source === "ratehawk_sandbox"
-              ? "RateHawk geographic SERP · certification preview · booking disabled"
+              ? ratehawkGuestReview ? "Private guest booking test" : "RateHawk certification preview · booking disabled"
               : source === "database"
               ? availabilitySearch
                 ? "Verified for every selected night"
@@ -143,7 +145,9 @@ export function SearchResults({
               </strong>
               <p>
                 {source === "ratehawk_sandbox"
-                  ? "These results came from the required RateHawk sandbox geographic SERP call. Booking remains disabled during certification."
+                  ? ratehawkGuestReview
+                    ? "Choose a hotel to see its rates and proceed through the test checkout."
+                    : "These results use RateHawk test inventory. Booking is unavailable from this search."
                   : source === "database"
                   ? availabilitySearch
                     ? "Every result has an active room for your dates and guest count."
