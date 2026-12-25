@@ -14,6 +14,10 @@ type Payment = { clientSecret: string; paymentIntentId: string };
 type Traveler = { firstName: string; lastName: string };
 type Outcome = { status: string; partnerOrderId?: string; confirmedAt?: number; refundStatus?: string };
 
+function isCurrentOffer(offer: ReviewedQuote) {
+  return offer.expiresAt > Date.now();
+}
+
 function price(amount: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
 }
@@ -141,7 +145,7 @@ export function RatehawkGuestCheckout({ rates, occupancy, publishableKey, hotelP
     if (!rate.selection || selecting.current) return;
     setError("");
     const previousOffer = offers.current.get(rate.selection);
-    if (previousOffer && previousOffer.expiresAt > Date.now()) {
+    if (previousOffer && isCurrentOffer(previousOffer)) {
       setSelection({ rate, offer: previousOffer });
       return;
     }
