@@ -9,15 +9,27 @@ export function cacheRatehawkGuestRequest<Input, Result>(
   revalidateSeconds: number,
   load: (input: Input) => Promise<Result>,
 ) {
-  const cached = unstable_cache(load, [scope], { revalidate: revalidateSeconds });
-  const pending = new Map<string, Promise<Result>>();
+  type PendingRequest = { result: Promise<Result>; refresh?: Promise<Result> };
+  const pending = new Map<string, PendingRequest>();
+  const cached = unstable_cache((input: Input) => {
+    const request = pending.get(JSON.stringify(input));
+    if (!request) return load(input);
+    return request.refresh ??= load(input);
+  }, [scope], { revalidate: revalidateSeconds });
 
   return (input: Input): Promise<Result> => {
     const key = JSON.stringify(input);
     const existing = pending.get(key);
-    if (existing) return existing;
-    const request = cached(input).finally(() => pending.delete(key));
+    if (existing) return existing.result;
+    // The cache can return an expired value while starting its refresh in the same
+    // invocation. Await that supplier request instead of returning the expired value.
+    const request: PendingRequest = {
+      result: Promise.resolve().then(async () => {
+        const value = await cached(input);
+        return request.refresh ?? value;
+      }).finally(() => pending.delete(key)),
+    };
     pending.set(key, request);
-    return request;
+    return request.result;
   };
 }

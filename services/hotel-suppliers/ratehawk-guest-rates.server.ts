@@ -119,7 +119,9 @@ const loadTestHotelContent = unstable_cache(async (id: string, hid: number) => {
   return content;
 }, ["ratehawk-guest-review-hotel-content-v1"], { revalidate: 86400 });
 
-const loadGuestHotelpage = cacheRatehawkGuestRequest("ratehawk-guest-hotelpage-v1", hotelPageLifetimeSeconds, async (input: {
+// Let the cache start refreshing before the signed rate expires, including when the
+// cache write finishes after the supplier response.
+const loadGuestHotelpage = cacheRatehawkGuestRequest("ratehawk-guest-hotelpage-v2", hotelPageLifetimeSeconds - 30, async (input: {
   reviewerId: string;
   hid: number;
   checkin: string;
@@ -154,7 +156,8 @@ export async function loadRatehawkGuestRates(
   const { hotel, lookupId, expiresAt } = await loadGuestHotelpage({
     reviewerId, hid, checkin: stay.checkIn, checkout: stay.checkOut, occupancy,
   });
-  if (!hotel || expiresAt <= Date.now()) return null;
+  if (expiresAt <= Date.now()) throw new Error("RateHawk test hotel availability expired.");
+  if (!hotel) return null;
 
   const legacyId = label(hotel.id);
   const content = legacyId ? await loadTestHotelContent(legacyId, hid).catch(() => null) : null;
@@ -191,7 +194,7 @@ export async function loadRatehawkGuestRates(
   };
 }
 
-const loadGuestPrebook = cacheRatehawkGuestRequest("ratehawk-guest-prebook-v1", prebookLifetimeSeconds, async (input: {
+const loadGuestPrebook = cacheRatehawkGuestRequest("ratehawk-guest-prebook-v2", prebookLifetimeSeconds, async (input: {
   reviewerId: string;
   hash: string;
   lookupId: string;
@@ -218,7 +221,7 @@ const loadGuestPrebook = cacheRatehawkGuestRequest("ratehawk-guest-prebook-v1", 
 export async function prebookRatehawkGuestRate(hash: string, reviewerId: string, lookupId: string) {
   reviewerCredentials();
   const offer = await loadGuestPrebook({ reviewerId, hash, lookupId });
-  // Next can briefly return the old value while it revalidates. Never renew that quote.
+  // Never renew a quote when the cache has not yet started a fresh supplier request.
   if (offer.expiresAt <= Date.now()) throw new Error("RateHawk test quote expired.");
   return offer;
 }
