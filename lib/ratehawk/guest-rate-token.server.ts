@@ -8,6 +8,7 @@ const selectionSchema = z.object({
   userId: z.string().uuid(),
   expiresAt: z.number().int(),
   hotelId: z.number().int(),
+  lookupId: z.string().uuid(),
   hash: z.string().min(1).max(256),
   roomName: z.string().min(1).max(500),
   occupancy: ratehawkGuestOccupancySchema,
@@ -23,8 +24,8 @@ function signature(contents: string) {
   return createHmac("sha256", key).update("ratehawk-guest-rate-v1:").update(contents).digest();
 }
 
-export function signRatehawkGuestRate(input: Omit<Selection, "expiresAt">) {
-  const selection = selectionSchema.parse({ ...input, expiresAt: Date.now() + 15 * 60_000 });
+export function signRatehawkGuestRate(input: Selection) {
+  const selection = selectionSchema.parse(input);
   const payload = Buffer.from(JSON.stringify(selection)).toString("base64url");
   return payload + "." + signature(payload).toString("base64url");
 }
