@@ -149,6 +149,6 @@ describe("RateHawk database catalog", () => {
 async function catalogDatabase() {
   const db = new PGlite();
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls");
-  await db.exec(await readFile(new URL("../supabase/migrations/20261225184115_ratehawk_production_catalog.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612250184_ratehawk_production_catalog.sql", import.meta.url), "utf8"));
   return db;
 }
