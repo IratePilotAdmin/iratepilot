@@ -71,6 +71,15 @@ describe("RateHawk Content API", () => {
     await expect(catalog.fetchHotels([101])).rejects.toThrow("exhausted");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+
+  it("accepts a country-wide HID list larger than the standard response complexity limit", async () => {
+    const hids = Array.from({ length: 100_000 }, (_, index) => 100_000 + index);
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ country: [{ value: "201" }], language: [{ value: "en" }] }))
+      .mockResolvedValueOnce(response({ hids }));
+    const catalog = createRatehawkCatalogClient({ environment, fetcher, reserveSlot: vi.fn() });
+    expect(await catalog.listHotelIds(201, null)).toEqual(hids);
+  });
 });
 
 describe("RateHawk database catalog", () => {

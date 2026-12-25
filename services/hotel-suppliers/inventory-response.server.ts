@@ -33,7 +33,7 @@ export class InventorySupplierResponseError extends Error {
 const jsonContentTypePattern = /^application\/(?:[a-z0-9!#$&^_.+-]+\+)?json$/i;
 const maximumBodyBytes = 5_000_000;
 const maximumDepth = 32;
-const maximumNodes = 100_000;
+const defaultMaximumNodes = 100_000;
 
 function reject(
   supplierId: InventorySupplierId,
@@ -46,6 +46,7 @@ function reject(
 function validateComplexity(
   supplierId: InventorySupplierId,
   root: InventoryJsonValue,
+  maximumNodes: number,
 ) {
   const pending: Array<{ value: InventoryJsonValue; depth: number }> = [
     { value: root, depth: 0 },
@@ -74,6 +75,7 @@ export function parseInventorySupplierResponse(input: {
   status: number;
   contentType: string | null | undefined;
   body: string;
+  allowBulkHotelIds?: boolean;
 }): InventoryJsonValue {
   if (!Number.isSafeInteger(input.status) || input.status < 100 || input.status > 599) {
     reject(input.supplierId, "invalid_status");
@@ -102,6 +104,6 @@ export function parseInventorySupplierResponse(input: {
   if (!parsed || typeof parsed !== "object") {
     reject(input.supplierId, "invalid_body", input.status);
   }
-  validateComplexity(input.supplierId, parsed);
+  validateComplexity(input.supplierId, parsed, input.allowBulkHotelIds ? 1_000_000 : defaultMaximumNodes);
   return parsed;
 }

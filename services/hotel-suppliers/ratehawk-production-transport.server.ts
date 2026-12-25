@@ -128,7 +128,7 @@ export async function executeRatehawkProductionContentRequest(
 ): Promise<InventoryJsonValue> {
   requireRatehawkContentCredentials(options.environment);
   const { url, method } = ratehawkContentEndpoints[endpoint];
-  return executeRatehawkProductionRequest(request, options, url, method);
+  return executeRatehawkProductionRequest(request, options, url, method, endpoint === "hotel_ids_by_filter");
 }
 
 async function executeRatehawkProductionRequest(
@@ -136,6 +136,7 @@ async function executeRatehawkProductionRequest(
   options: ProductionRequestOptions,
   expectedUrl: string,
   method: "GET" | "POST",
+  allowBulkHotelIds = false,
 ): Promise<InventoryJsonValue> {
   validateRequest(request, expectedUrl, method);
   const timeoutMs = options.timeoutMs ?? 10_000;
@@ -160,6 +161,7 @@ async function executeRatehawkProductionRequest(
       status: response.status,
       contentType: response.headers.get("content-type"),
       body: await readBoundedBody(response),
+      allowBulkHotelIds,
     });
   } catch (error) {
     if (error instanceof InventorySupplierResponseError
