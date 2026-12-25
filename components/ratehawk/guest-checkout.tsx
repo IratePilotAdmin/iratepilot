@@ -47,7 +47,12 @@ function PriceDetails({ quote }: { quote: Quote }) {
   </div>;
 }
 
-function GuestPayment({ payment, travelers, quote }: { payment: Payment; travelers: Traveler[][]; quote: Quote }) {
+function GuestPayment({ payment, travelers, quote, roomName }: {
+  payment: Payment;
+  travelers: Traveler[][];
+  quote: Quote;
+  roomName: string;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [paid, setPaid] = useState(false);
@@ -96,6 +101,7 @@ function GuestPayment({ payment, travelers, quote }: { payment: Payment; travele
   return <section className="card space-y-4 p-6">
     <h2 className="text-2xl">{outcome?.status === "confirmed" ? "Test booking confirmed"
       : outcome?.status === "cancelled" ? "Test booking cancelled" : "Test payment"}</h2>
+    <p className="break-words text-lg font-semibold">{roomName}</p>
     <PriceDetails quote={quote} />
     {!paid && <form onSubmit={pay} className="space-y-4">
       <p>Use test card 4242 4242 4242 4242 with a future expiry and any CVC.</p>
@@ -177,12 +183,13 @@ export function RatehawkGuestCheckout({ rates, occupancy, publishableKey, hotelP
         </button>
       </article>)}
     </> : <>
-      <h2 className="text-2xl">{selection.rate.name}</h2>
-      <p>{selection.rate.meal.replaceAll("_", " ")}</p>
       {selection.offer.priceChanged && <p role="status">RateHawk updated the price to {price(selection.offer.quote.amount, selection.offer.quote.currency)}. Review the new total before continuing.</p>}
       {payment ? <Elements stripe={stripe} options={{ clientSecret: payment.clientSecret }}>
-        <GuestPayment travelers={travelers} payment={payment} quote={selection.offer.quote} />
+        <GuestPayment travelers={travelers} payment={payment} quote={selection.offer.quote} roomName={selection.rate.name} />
       </Elements> : <form className="card space-y-5 p-6" onSubmit={acceptQuote}>
+        <h2 className="text-2xl">Booking details</h2>
+        <p className="break-words text-lg font-semibold">{selection.rate.name}</p>
+        <p>{selection.rate.meal.replaceAll("_", " ")}</p>
         <PriceDetails quote={selection.offer.quote} />
         <h3 className="text-xl">Guest names</h3>
         {travelers.map((room, roomIndex) => <fieldset key={roomIndex} className="space-y-2">
