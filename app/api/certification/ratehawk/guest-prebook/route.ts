@@ -19,12 +19,15 @@ export async function POST(request: Request) {
   const selection = parsed.success ? readRatehawkGuestRate(parsed.data.selection, auth.user.id, "rate") : null;
   if (!selection) return NextResponse.json({ error: "This rate expired. Search for it again." }, { status: 400 });
   try {
-    const { prebookHash, priceChanged, quote } = await prebookRatehawkGuestRate(selection.hash);
+    const { prebookHash, priceChanged, quote, expiresAt } = await prebookRatehawkGuestRate(
+      selection.hash, auth.user.id, selection.lookupId,
+    );
     const amountCents = Math.round(quote.amount * 100);
-    const updated = signRatehawkGuestRate({ ...selection, stage: "prebook", hash: prebookHash, amountCents });
+    const updated = signRatehawkGuestRate({ ...selection, stage: "prebook", hash: prebookHash, amountCents, expiresAt });
     return NextResponse.json({
       selection: updated,
       quote,
+      expiresAt,
       priceChanged: priceChanged || amountCents !== selection.amountCents,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {

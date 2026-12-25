@@ -53,7 +53,7 @@ export default async function RatehawkGuestHotelPage({ params, searchParams }: {
   const occupancy = readRatehawkGuestOccupancy(query);
   const { criteria } = parseHotelStay(query);
   if (!occupancy || !criteria) notFound();
-  const details = await loadRatehawkGuestRates(hotelId, criteria, occupancy).catch(() => null);
+  const details = await loadRatehawkGuestRates(hotelId, criteria, occupancy, auth.user.id).catch(() => undefined);
   const search = new URLSearchParams({ destination: "Los Angeles", ratehawk: "1" });
   for (const [key, value] of Object.entries(query)) {
     if (typeof value === "string") search.set(key, value);
@@ -63,7 +63,8 @@ export default async function RatehawkGuestHotelPage({ params, searchParams }: {
     <SiteHeader />
     <main className="container-page space-y-6 py-10">
       <Link className="underline" href={searchUrl} prefetch={false}>Back to hotel search</Link>
-      {!details ? <p role="status">No RateHawk rates were available for this hotel and stay. Try different dates.</p> : <>
+      {details === undefined ? <p role="status">RateHawk rates could not be loaded. Try opening this hotel again.</p>
+        : !details ? <p role="status">No RateHawk rates were available for this hotel and stay. Try different dates.</p> : <>
         <div>
           <p className="section-kicker">Private test booking</p>
           <h1 className="text-4xl">{details.name}</h1>
@@ -82,6 +83,7 @@ export default async function RatehawkGuestHotelPage({ params, searchParams }: {
               selection: payment ? signRatehawkGuestRate({
                 userId: auth.user.id, hash, occupancy, hotelId, roomName: rate.name.slice(0, 500),
                 amountCents: Math.round(payment.amount * 100), stage: "rate",
+                expiresAt: details.expiresAt, lookupId: details.lookupId,
               }) : null,
             };
           })}

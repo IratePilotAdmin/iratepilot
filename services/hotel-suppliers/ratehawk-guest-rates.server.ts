@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { isRatehawkCertificationReviewRuntime } from "@/lib/ratehawk/certification-review-access";
 import type { RatehawkGuestOccupancy } from "@/lib/ratehawk/guest-search";
@@ -12,6 +13,10 @@ import {
 import type { InventoryJsonValue } from "./inventory-response.server";
 import { executeInventorySandboxRequest } from "./inventory-sandbox-transport.server";
 import { getRatehawkTestHotel } from "./ratehawk-certification-search.server";
+import { cacheRatehawkGuestRequest } from "./ratehawk-guest-request-cache.server";
+
+const hotelPageLifetimeSeconds = 15 * 60;
+const prebookLifetimeSeconds = 40 * 60;
 
 function record(value: InventoryJsonValue | undefined) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -114,23 +119,45 @@ const loadTestHotelContent = unstable_cache(async (id: string, hid: number) => {
   return content;
 }, ["ratehawk-guest-review-hotel-content-v1"], { revalidate: 86400 });
 
-export async function loadRatehawkGuestRates(
-  hid: number,
-  stay: StayCriteria,
-  occupancy: RatehawkGuestOccupancy,
-) {
-  const expectedHotel = getRatehawkTestHotel(hid);
-  if (!expectedHotel) throw new Error("RateHawk test hotel is unavailable.");
+// Let the cache start refreshing before the signed rate expires, including when the
+// cache write finishes after the supplier response.
+const loadGuestHotelpage = cacheRatehawkGuestRequest("ratehawk-guest-hotelpage-v2", hotelPageLifetimeSeconds - 30, async (input: {
+  reviewerId: string;
+  hid: number;
+  checkin: string;
+  checkout: string;
+  occupancy: RatehawkGuestOccupancy;
+}) => {
+  const { hid, checkin, checkout, occupancy } = input;
   const credentials = reviewerCredentials();
+  const lookupId = randomUUID();
+  console.info("RateHawk certification supplier request", { step: "hotelpage", lookupId, hid, checkin, checkout });
   const raw = record(await executeInventorySandboxRequest(buildRatehawkSandboxHotelpageRequest({
     ...credentials,
     payload: {
-      checkin: stay.checkIn, checkout: stay.checkOut, residency: occupancy.residency,
+      checkin, checkout, residency: occupancy.residency,
       guests: occupancy.rooms, hid, language: "en", currency: "USD",
     },
   }), { environment: process.env }));
   const hotel = array(record(raw?.data)?.hotels).map(record).find((item) => item?.hid === hid);
-  if (raw?.status !== "ok" || !hotel) return null;
+  if (raw?.status !== "ok") throw new Error("RateHawk test hotel availability is unavailable.");
+  return { hotel, lookupId, expiresAt: Date.now() + hotelPageLifetimeSeconds * 1000 };
+});
+
+export async function loadRatehawkGuestRates(
+  hid: number,
+  stay: StayCriteria,
+  occupancy: RatehawkGuestOccupancy,
+  reviewerId: string,
+) {
+  const expectedHotel = getRatehawkTestHotel(hid);
+  if (!expectedHotel) throw new Error("RateHawk test hotel is unavailable.");
+  reviewerCredentials();
+  const { hotel, lookupId, expiresAt } = await loadGuestHotelpage({
+    reviewerId, hid, checkin: stay.checkIn, checkout: stay.checkOut, occupancy,
+  });
+  if (expiresAt <= Date.now()) throw new Error("RateHawk test hotel availability expired.");
+  if (!hotel) return null;
 
   const legacyId = label(hotel.id);
   const content = legacyId ? await loadTestHotelContent(legacyId, hid).catch(() => null) : null;
@@ -156,6 +183,8 @@ export async function loadRatehawkGuestRates(
   });
   return {
     name: expectedHotel.name,
+    lookupId,
+    expiresAt,
     images: pictures(content),
     address: label(content?.address),
     policies: record(content?.metapolicy_struct),
@@ -165,9 +194,14 @@ export async function loadRatehawkGuestRates(
   };
 }
 
-export async function prebookRatehawkGuestRate(hash: string) {
+const loadGuestPrebook = cacheRatehawkGuestRequest("ratehawk-guest-prebook-v2", prebookLifetimeSeconds, async (input: {
+  reviewerId: string;
+  hash: string;
+  lookupId: string;
+}) => {
+  console.info("RateHawk certification supplier request", { step: "prebook", lookupId: input.lookupId });
   const raw = record(await executeInventorySandboxRequest(buildRatehawkSandboxHotelPrebookRequest({
-    ...reviewerCredentials(), rateHash: hash, priceIncreasePercent: 10,
+    ...reviewerCredentials(), rateHash: input.hash, priceIncreasePercent: 10,
   }), { environment: process.env, timeoutMs: 60_000 }));
   const data = record(raw?.data);
   const rate = record(array(record(array(data?.hotels)[0])?.rates)[0]);
@@ -176,5 +210,18 @@ export async function prebookRatehawkGuestRate(hash: string) {
   if (raw?.status !== "ok" || !prebookHash.startsWith("p-") || !quote) {
     throw new Error("RateHawk could not confirm the selected rate.");
   }
-  return { prebookHash, quote, priceChanged: record(data?.changes)?.price_changed === true };
+  return {
+    prebookHash,
+    quote,
+    priceChanged: record(data?.changes)?.price_changed === true,
+    expiresAt: Date.now() + prebookLifetimeSeconds * 1000,
+  };
+});
+
+export async function prebookRatehawkGuestRate(hash: string, reviewerId: string, lookupId: string) {
+  reviewerCredentials();
+  const offer = await loadGuestPrebook({ reviewerId, hash, lookupId });
+  // Never renew a quote when the cache has not yet started a fresh supplier request.
+  if (offer.expiresAt <= Date.now()) throw new Error("RateHawk test quote expired.");
+  return offer;
 }
