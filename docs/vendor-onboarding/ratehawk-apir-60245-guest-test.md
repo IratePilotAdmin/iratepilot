@@ -35,3 +35,22 @@ Use the guest flow for certification evidence. The preset scenarios support inte
 | 19. Cancellation | The guest flow leaves a confirmed reservation available for guest cancellation. The server requires at least 30 seconds and records supplier cancellation before refunding the Stripe test payment. |
 
 Production key issuance and a production smoke test follow ETG approval. Confirm how to submit the evidence and assigned IPs in APIR-60245 after the preview run.
+
+## December 25 certification follow-up
+
+These item numbers follow the ETG reply in APIR-60245.
+
+| ETG item | Response and launch dependency |
+| --- | --- |
+| 3. City search | Los Angeles will resolve to the mapped city in our imported catalog. We will rank eligible RateHawk hotel IDs for the requested area, send the first batch of up to 300 IDs to `/search/serp/hotels/`, and use subsequent batches as guests page or broaden their search. A shared per-key request budget will cap traffic at the supplier limit (default 150 requests/minute). The two fixed IDs are for certification. Production catalog search and request-budget verification remain pending. |
+| 4. Static content | Initial import and validation are a pre-launch dependency. Import approved launch-market hotels and store their content locally before enabling city search. Run a daily `hotel_ids_by_filter(updated_since)` job with paginated results and batched `hotel_content_by_ids` fetches for changes, including deletions or closures when indicated. Upsert idempotently and advance the saved successful watermark only after the whole run completes. Validate the initial import and one incremental run before enabling production traffic. Hotel pages will read stored content and request live rates separately, without a per-page `/hotel/info/` call. Calendar timing depends on authorized content access, the launch-market scope and the measured first import. |
+| 13. Final price | The $800 walkthrough used the supplier net amount and zero commission. The production display model is a commercial decision. Record the agreed model and validate the displayed and charged guest totals before launch. |
+| 14. Room name | The guest booking form, test payment and booking result render the same selected supplier room name shown on the hotel page. Test with the full Conrad Junior Suite name including the smoking, bed-type and child-meal qualifiers. |
+| 15. Errors and statuses | Supplier accepted the behavior. See the updated Booking Finish checklist row below. |
+| 16. Booking contact | Send a verified, staffed iRatePilot booking-team number in `user.phone` in production. The example number remains limited to certification. Confirm the staffed number before launch. |
+
+### Booking Finish error checklist
+
+| Endpoint | Response | Guest status and handling |
+| --- | --- | --- |
+| `/hotel/order/booking/finish/` | HTTP 5xx | Show **Processing** and poll `/hotel/order/booking/finish/status/` with the same `partner_order_id` until a final supplier status or the polling cutoff. At the cutoff, keep unresolved orders in Processing for reconciliation. Do not resubmit Booking Finish or create a duplicate order. |
