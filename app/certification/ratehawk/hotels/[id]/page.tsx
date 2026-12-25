@@ -53,7 +53,7 @@ export default async function RatehawkGuestHotelPage({ params, searchParams }: {
   const occupancy = readRatehawkGuestOccupancy(query);
   const { criteria } = parseHotelStay(query);
   if (!occupancy || !criteria) notFound();
-  const details = await loadRatehawkGuestRates(hotelId, criteria, occupancy).catch(() => null);
+  const details = await loadRatehawkGuestRates(hotelId, criteria, occupancy, auth.user.id).catch(() => null);
   const search = new URLSearchParams({ destination: "Los Angeles", ratehawk: "1" });
   for (const [key, value] of Object.entries(query)) {
     if (typeof value === "string") search.set(key, value);
@@ -82,6 +82,7 @@ export default async function RatehawkGuestHotelPage({ params, searchParams }: {
               selection: payment ? signRatehawkGuestRate({
                 userId: auth.user.id, hash, occupancy, hotelId, roomName: rate.name.slice(0, 500),
                 amountCents: Math.round(payment.amount * 100), stage: "rate",
+                expiresAt: details.expiresAt, lookupId: details.lookupId,
               }) : null,
             };
           })}

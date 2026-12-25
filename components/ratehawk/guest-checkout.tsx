@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { RatehawkPhotos } from "@/components/ratehawk/hotel-disclosures";
@@ -9,7 +9,7 @@ import type { loadRatehawkGuestRates, prebookRatehawkGuestRate } from "@/service
 
 type Rate = Omit<NonNullable<Awaited<ReturnType<typeof loadRatehawkGuestRates>>>["rates"][number], "hash"> & { selection: string | null };
 type Quote = Awaited<ReturnType<typeof prebookRatehawkGuestRate>>["quote"];
-type ReviewedQuote = { quote: Quote; selection: string; priceChanged: boolean };
+type ReviewedQuote = { quote: Quote; selection: string; priceChanged: boolean; expiresAt: number };
 type Payment = { clientSecret: string; paymentIntentId: string };
 type Traveler = { firstName: string; lastName: string };
 type Outcome = { status: string; partnerOrderId?: string; confirmedAt?: number; refundStatus?: string };
@@ -134,17 +134,27 @@ export function RatehawkGuestCheckout({ rates, occupancy, publishableKey, hotelP
   ));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const offers = useRef(new Map<string, ReviewedQuote>());
+  const selecting = useRef(false);
 
   async function selectRate(rate: Rate) {
-    if (!rate.selection) return;
-    setBusy(true);
+    if (!rate.selection || selecting.current) return;
     setError("");
+    const previousOffer = offers.current.get(rate.selection);
+    if (previousOffer && previousOffer.expiresAt > Date.now()) {
+      setSelection({ rate, offer: previousOffer });
+      return;
+    }
+    selecting.current = true;
+    setBusy(true);
     try {
       const offer = await request<ReviewedQuote>("guest-prebook", { selection: rate.selection });
+      offers.current.set(rate.selection, offer);
       setSelection({ rate, offer });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not confirm this rate.");
     } finally {
+      selecting.current = false;
       setBusy(false);
     }
   }
