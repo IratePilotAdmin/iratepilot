@@ -8,6 +8,7 @@ import {
   runRatehawkProductionSmoke,
 } from "@/services/hotel-suppliers/ratehawk-production-smoke.server";
 import { RatehawkProductionTransportError } from "@/services/hotel-suppliers/ratehawk-production-transport.server";
+import { reserveRatehawkRequestSlot } from "@/services/hotel-suppliers/ratehawk-request-budget.server";
 
 export const dynamic = "force-dynamic";
 const noStoreHeaders = { "Cache-Control": "no-store" };
@@ -43,7 +44,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await runRatehawkProductionSmoke({ environment: process.env });
+    const result = await runRatehawkProductionSmoke({
+      environment: process.env,
+      reserveSearchSlot: (keyId) => reserveRatehawkRequestSlot(keyId, "city_serp"),
+    });
     const evidence = {
       supplier_id: "ratehawk",
       environment: "production",

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { buildRatehawkProductionHotelSearchRequest } from "./inventory-sandbox-request.server";
 import type { InventoryJsonValue } from "./inventory-response.server";
 import type { InventorySandboxFetch } from "./inventory-sandbox-transport.server";
-import { executeRatehawkProductionSmokeRequest } from "./ratehawk-production-transport.server";
+import { executeRatehawkProductionSmokeRequest, requireRatehawkProductionCredentials } from "./ratehawk-production-transport.server";
 
 export type RatehawkProductionSmokeResult = {
   testedAt: string;
@@ -74,6 +74,7 @@ export async function runRatehawkProductionSmoke(options: {
   environment: Record<string, string | undefined>;
   fetcher?: InventorySandboxFetch;
   now?: Date;
+  reserveSearchSlot?: (keyId: string) => Promise<void>;
 }): Promise<RatehawkProductionSmokeResult> {
   const keyId = options.environment.HOTEL_INVENTORY_RATEHAWK_PRODUCTION_KEY_ID?.trim();
   const apiKey = options.environment.HOTEL_INVENTORY_RATEHAWK_PRODUCTION_API_KEY?.trim();
@@ -86,6 +87,8 @@ export async function runRatehawkProductionSmoke(options: {
   if (Number.isNaN(testedAt.getTime())) throw new RatehawkProductionSmokeError("invalid_response");
   const checkin = dateOnly(addDays(testedAt, 30));
   const checkout = dateOnly(addDays(testedAt, 32));
+  requireRatehawkProductionCredentials(options.environment);
+  await options.reserveSearchSlot?.(keyId);
   const response = await executeRatehawkProductionSmokeRequest(
     buildRatehawkProductionHotelSearchRequest({
       keyId,
